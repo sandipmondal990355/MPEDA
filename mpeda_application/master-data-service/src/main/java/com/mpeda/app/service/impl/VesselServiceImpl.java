@@ -98,7 +98,7 @@ public class VesselServiceImpl implements VesselService {
                 .address(trimToNull(request.getAddress()))
                 .fishingGear(distinctIds(request.getFishingGear()))
 //                .fishingGear(trimToNull(request.getFishingGear()))
-                .homePort(trimToNull(request.getHomePort()))
+                .homePort(request.getHomePort())
                 .build();
 
         VesselEntity saved = vesselRepository.save(entity);
@@ -137,7 +137,7 @@ public class VesselServiceImpl implements VesselService {
             entity.setFishingGear(distinctIds(request.getFishingGear()));
         }
 //        entity.setFishingGear(trimToNull(request.getFishingGear()));
-        entity.setHomePort(trimToNull(request.getHomePort()));
+        entity.setHomePort(request.getHomePort());
         if (request.getStatus() != null) {
             entity.setStatus(request.getStatus());
         }

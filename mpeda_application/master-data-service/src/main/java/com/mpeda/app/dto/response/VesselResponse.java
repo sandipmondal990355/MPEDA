@@ -28,7 +28,7 @@ public class VesselResponse {
     private OffsetDateTime updatedAt;
     private String callSign;
 //    private String fishingGear;
-    private String homePort;
+    private UUID homePort;
     private String address;
     private List<UUID> fishingGear;
 }

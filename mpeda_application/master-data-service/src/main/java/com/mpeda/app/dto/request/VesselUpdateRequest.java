@@ -64,9 +64,8 @@ public class VesselUpdateRequest {
     @Size(max = 500, message = "Address must not exceed 500 characters")
     private String address;
 
-    @Schema(description = "Home port of the vessel", example = "Kochi")
-    @Size(max = 150, message = "Home port must not exceed 150 characters")
-    private String homePort;
+    @Schema(description = "UUID of the home port (harbour)", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+    private UUID homePort;
 
     @Schema(description = "Operational status of the vessel", example = "ACTIVE")
     @NotNull(message = "Vessel status must be specified")

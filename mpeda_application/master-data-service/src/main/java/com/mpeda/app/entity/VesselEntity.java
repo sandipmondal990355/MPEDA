@@ -56,8 +56,8 @@ public class VesselEntity {
     @Builder.Default
     private List<UUID> fishingGear = new ArrayList<>();
 
-    @Column(name = "home_port", length = 150)
-    private String homePort;
+    @Column(name = "home_port")
+    private UUID homePort;
 
     @Column(name = "size", length = 100)
     private String size;
