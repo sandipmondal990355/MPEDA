@@ -83,11 +83,11 @@ public class OpenApiConfig {
                                 .url("https://springdoc.org")))
                 .servers(List.of(
                         new Server()
-                                .url("/")
-                                .description("Local Server"),
-                        new Server()
                                 .url("/catch")
-                                .description("Nginx Gateway Path")
+                                .description("Nginx Gateway Path"),
+                        new Server()
+                                .url("/")
+                                .description("Local Server")
                 ))
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components()
