@@ -148,8 +148,8 @@ class UserServiceImplAgentTest {
         Role agentRole = Role.builder().id(UUID.randomUUID()).name("AGENT").isActive(true).build();
         when(roleRepository.findByNameIgnoreCase("AGENT")).thenReturn(Optional.of(agentRole));
 
-        Language language = Language.builder().id(UUID.randomUUID()).code("EN").name("English").build();
-        when(languageRepository.findByCodeIgnoreCase("EN")).thenReturn(Optional.of(language));
+        Language language = Language.builder().id(UUID.randomUUID()).code("en").name("English").build();
+        when(languageRepository.findByCodeIgnoreCase("en")).thenReturn(Optional.of(language));
 
         User savedUser = User.builder()
                 .id(generatedId)
