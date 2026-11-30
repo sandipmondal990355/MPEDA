@@ -96,6 +96,16 @@ spring:
 server:
   port: ${PORT:8083}
 
+app:
+  timezone: ${APP_TIMEZONE:Asia/Kolkata}
+
+services:
+  master-data:
+    url: ${MASTER_DATA_SERVICE_URL:http://10.0.6.61:8082}
+  identity:
+    url: ${IDENTITY_SERVICE_URL:http://10.0.6.61:8081}
+
+
 jwt:
   secret: ${JWT_SECRET:${APPLICATION_JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}}
   access-token-expiration-ms: 900000

@@ -3,6 +3,7 @@ package com.mpeda.app.controller;
 import com.mpeda.app.dto.*;
 import com.mpeda.app.enums.TripStatus;
 import com.mpeda.app.service.HaulService;
+import com.mpeda.app.service.LandingService;
 import com.mpeda.app.service.TripEventService;
 import com.mpeda.app.service.TripService;
 import jakarta.validation.Valid;
@@ -30,11 +31,13 @@ public class TripController {
     private final TripService tripService;
     private final HaulService haulService;
     private final TripEventService tripEventService;
+    private final LandingService landingService;
 
-    public TripController(TripService tripService, HaulService haulService, TripEventService tripEventService) {
+    public TripController(TripService tripService, HaulService haulService, TripEventService tripEventService, LandingService landingService) {
         this.tripService = tripService;
         this.haulService = haulService;
         this.tripEventService = tripEventService;
+        this.landingService = landingService;
     }
 
     // 1. Create trip
@@ -142,5 +145,16 @@ public class TripController {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "eventAt"));
         return ResponseEntity.ok(tripEventService.getTripEvents(tripId, pageable));
+    }
+
+    @GetMapping("/today")
+    public ResponseEntity<HomePortLandingResponse> getTodaysLandings(
+            @RequestParam(required = false) UUID homePortId,
+            @RequestParam(required = false) String homePortName,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "arrivalAt"));
+        return ResponseEntity.ok(landingService.getTodaysLandings(homePortId, homePortName, pageable));
     }
 }
