@@ -1,12 +1,10 @@
 package com.mpeda.app.service.impl;
 
-import com.mpeda.app.client.IdentityClient;
 import com.mpeda.app.client.MasterDataClient;
 import com.mpeda.app.dto.HomePortLandingResponse;
 import com.mpeda.app.dto.LandingTripDto;
 import com.mpeda.app.dto.PageResponse;
 import com.mpeda.app.dto.client.HarbourDto;
-import com.mpeda.app.dto.client.IdentityUserDto;
 import com.mpeda.app.dto.client.VesselDto;
 import com.mpeda.app.entity.Trip;
 import com.mpeda.app.enums.TripStatus;
@@ -23,7 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.util.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -34,16 +36,13 @@ public class LandingServiceImpl implements LandingService {
 
     private final TripRepository tripRepository;
     private final MasterDataClient masterDataClient;
-    private final IdentityClient identityClient;
     private final String timezone;
 
     public LandingServiceImpl(TripRepository tripRepository,
                               MasterDataClient masterDataClient,
-                              IdentityClient identityClient,
                               @Value("${app.timezone:Asia/Kolkata}") String timezone) {
         this.tripRepository = tripRepository;
         this.masterDataClient = masterDataClient;
-        this.identityClient = identityClient;
         this.timezone = timezone;
     }
 
@@ -69,14 +68,10 @@ public class LandingServiceImpl implements LandingService {
         Page<Trip> page = tripRepository.findLandings(harbour.getId(), from, to, LANDED_STATUSES,
                 PageUtils.cap(pageable));
 
-        // 4. Enrich: one lookup per distinct vessel / master user on this page
+        // 4. Enrich: one Master-Data lookup per distinct vessel on this page (captain name is stored on the trip)
         Map<UUID, Optional<VesselDto>> vessels = new HashMap<>();
-        Map<UUID, Optional<String>> masterNames = new HashMap<>();
         for (Trip trip : page.getContent()) {
             vessels.computeIfAbsent(trip.getVesselId(), this::loadVessel);
-            if (trip.getMasterUserId() != null) {
-                masterNames.computeIfAbsent(trip.getMasterUserId(), this::loadMasterName);
-            }
         }
 
         PageResponse<LandingTripDto> landings = PageResponse.from(page, t -> LandingTripDto.builder()
@@ -89,8 +84,7 @@ public class LandingServiceImpl implements LandingService {
                 .callSign(vessels.get(t.getVesselId()).map(VesselDto::getCallSign).orElse(null))
                 .licenseNo(vessels.get(t.getVesselId()).map(VesselDto::getLicenseNo).orElse(null))
                 .masterUserId(t.getMasterUserId())
-                .masterName(t.getMasterUserId() == null ? null
-                        : masterNames.get(t.getMasterUserId()).orElse(null))
+                .captainName(t.getCaptainName())
                 .departureAt(t.getDepartureAt())
                 .arrivalAt(t.getArrivalAt())
                 .expectedReturnAt(t.getExpectedReturnAt())
@@ -107,7 +101,7 @@ public class LandingServiceImpl implements LandingService {
                 .build();
     }
 
-    // A failed lookup must not break the count / list: the name just comes back null.
+    // A failed lookup must not break the count / list: the vessel fields just come back null.
     private Optional<VesselDto> loadVessel(UUID vesselId) {
         try {
             return Optional.ofNullable(masterDataClient.getVesselById(vesselId));
@@ -115,28 +109,5 @@ public class LandingServiceImpl implements LandingService {
             log.warn("Vessel {} could not be loaded from Master-Data: {}", vesselId, ex.getMessage());
             return Optional.empty();
         }
-    }
-
-    private Optional<String> loadMasterName(UUID userId) {
-        try {
-            IdentityUserDto user = identityClient.getUserById(userId);
-            if (user == null) {
-                return Optional.empty();
-            }
-            if (user.getFullName() != null && !user.getFullName().isBlank()) {
-                return Optional.of(user.getFullName());
-            }
-            String name = String.join(" ",
-                    nullToEmpty(user.getFirstName()), nullToEmpty(user.getMiddleName()), nullToEmpty(user.getLastName()))
-                    .replaceAll("\\s+", " ").trim();
-            return name.isEmpty() ? Optional.empty() : Optional.of(name);
-        } catch (Exception ex) {
-            log.warn("User {} could not be loaded from Identity: {}", userId, ex.getMessage());
-            return Optional.empty();
-        }
-    }
-
-    private static String nullToEmpty(String s) {
-        return s == null ? "" : s;
     }
 }

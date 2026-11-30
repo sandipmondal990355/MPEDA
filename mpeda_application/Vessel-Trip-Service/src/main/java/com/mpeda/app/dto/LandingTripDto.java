@@ -26,7 +26,7 @@ public class LandingTripDto {
     private String licenseNo;
 
     private UUID masterUserId;
-    private String masterName;
+    private String captainName;
 
     private OffsetDateTime departureAt;
     private OffsetDateTime arrivalAt;

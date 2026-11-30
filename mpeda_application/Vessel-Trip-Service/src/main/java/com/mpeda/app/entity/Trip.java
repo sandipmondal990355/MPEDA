@@ -54,6 +54,10 @@ public class Trip {
     @Column(name = "master_user_id")
     private UUID masterUserId;
 
+    /** Captain / master name as entered at trip start (snapshot; not re-read from Identity). */
+    @Column(name = "captain_name", length = 150)
+    private String captainName;
+
     /** Master harbour ID; logical reference. */
     @Column(name = "departure_port_id")
     private UUID departurePortId;

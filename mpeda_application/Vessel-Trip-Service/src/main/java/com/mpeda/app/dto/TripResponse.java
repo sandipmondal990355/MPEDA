@@ -18,11 +18,12 @@ public class TripResponse {
     public TripResponse() {
     }
 
-    public TripResponse(UUID id, String tripNo, UUID vesselId, UUID masterUserId, UUID departurePortId, OffsetDateTime departureAt, OffsetDateTime arrivalAt, TripStatus status, String fishingAreaCode, OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime expectedReturnAt, LocalTime departureTime, Integer crewMemberSize, BigDecimal departureLatitude, BigDecimal departureLongitude, BigDecimal arrivalLatitude, BigDecimal arrivalLongitude) {
+    public TripResponse(UUID id, String tripNo, UUID vesselId, UUID masterUserId,String captainName, UUID departurePortId, OffsetDateTime departureAt, OffsetDateTime arrivalAt, TripStatus status, String fishingAreaCode, OffsetDateTime createdAt, OffsetDateTime updatedAt, OffsetDateTime expectedReturnAt, LocalTime departureTime, Integer crewMemberSize, BigDecimal departureLatitude, BigDecimal departureLongitude, BigDecimal arrivalLatitude, BigDecimal arrivalLongitude) {
         this.id = id;
         this.tripNo = tripNo;
         this.vesselId = vesselId;
         this.masterUserId = masterUserId;
+        this.captainName = captainName;
         this.departurePortId = departurePortId;
         this.departureAt = departureAt;
         this.arrivalAt = arrivalAt;
@@ -43,6 +44,7 @@ public class TripResponse {
     private String tripNo;
     private UUID vesselId;
     private UUID masterUserId;
+    private String captainName;
     private UUID departurePortId;
     private OffsetDateTime departureAt;
     private OffsetDateTime arrivalAt;
