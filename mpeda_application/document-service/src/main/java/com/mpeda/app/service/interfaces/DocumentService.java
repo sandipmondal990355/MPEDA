@@ -1,5 +1,6 @@
 package com.mpeda.app.service.interfaces;
 
+import com.mpeda.app.dto.request.DocumentFilterRequestDto;
 import com.mpeda.app.dto.request.DocumentItemUploadDto;
 import com.mpeda.app.dto.request.DocumentUploadRequestDto;
 import com.mpeda.app.dto.response.DocumentResponseDto;
@@ -32,6 +33,8 @@ public interface DocumentService {
 
     List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser);
 
+    List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser);
+
     List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser);
 
     void deleteDocument(UUID documentId, String currentUser);
@@ -42,6 +45,8 @@ public interface DocumentService {
     DocumentResponseDto getDocumentByIdForAdmin(UUID documentId);
 
     List<DocumentResponseDto> getDocumentsByResourceForAdmin(ResourceType resourceType, String resourceId);
+
+    List<DocumentResponseDto> getDocumentsByResourceFilterForAdmin(DocumentFilterRequestDto filterDto);
 
     List<DocumentVersionResponseDto> getDocumentVersionsForAdmin(UUID documentId);
 

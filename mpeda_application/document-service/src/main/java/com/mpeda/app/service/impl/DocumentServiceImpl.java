@@ -1,11 +1,13 @@
 package com.mpeda.app.service.impl;
 
+import com.mpeda.app.dto.request.DocumentFilterRequestDto;
 import com.mpeda.app.dto.request.DocumentItemUploadDto;
 import com.mpeda.app.dto.request.DocumentUploadRequestDto;
 import com.mpeda.app.dto.response.DocumentResponseDto;
 import com.mpeda.app.dto.response.DocumentVersionResponseDto;
 import com.mpeda.app.entity.Document;
 import com.mpeda.app.entity.DocumentVersion;
+import com.mpeda.app.enums.DocumentCategory;
 import com.mpeda.app.enums.DocumentStatus;
 import com.mpeda.app.enums.ResourceType;
 import com.mpeda.app.exception.DocumentNotFoundException;
@@ -157,7 +159,7 @@ public class DocumentServiceImpl implements DocumentService {
                         .fileChecksum(s3Response.eTag())
                         .resourceType(itemDto.getResourceType())
                         .resourceId(itemDto.getResourceId())
-                        .documentCategory(itemDto.getDocumentCategory().trim())
+                        .documentCategory(itemDto.getDocumentCategory())
                         .documentNumber(encryptedDocNumber)
                         .currentVersion(1)
                         .uploadedBy(uploadedBy)
@@ -290,6 +292,46 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser) {
+        if (filterDto == null) {
+            throw new InvalidFileException("Filter payload cannot be null");
+        }
+        if (filterDto.getResourceType() == null) {
+            throw new InvalidFileException("Resource type is required");
+        }
+        if (!StringUtils.hasText(filterDto.getResourceId())) {
+            throw new InvalidFileException("Resource ID is required and cannot be empty");
+        }
+        if (!StringUtils.hasText(currentUser) || "ANONYMOUS".equalsIgnoreCase(currentUser)) {
+            throw new AccessDeniedException("Authentication is required to access your documents");
+        }
+
+        List<Document> documents;
+        if (filterDto.getDocumentCategory() != null) {
+            log.info("Fetching documents for user: {}, resource: {}/{}, category: {}",
+                    currentUser, filterDto.getResourceType(), filterDto.getResourceId(), filterDto.getDocumentCategory());
+            documents = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+                    filterDto.getResourceType(),
+                    filterDto.getResourceId().trim(),
+                    filterDto.getDocumentCategory(),
+                    DocumentStatus.ACTIVE);
+        } else {
+            log.info("Fetching all documents for user: {}, resource: {}/{}",
+                    currentUser, filterDto.getResourceType(), filterDto.getResourceId());
+            documents = documentRepository.findByResourceTypeAndResourceIdAndStatus(
+                    filterDto.getResourceType(),
+                    filterDto.getResourceId().trim(),
+                    DocumentStatus.ACTIVE);
+        }
+
+        return documents.stream()
+                .filter(doc -> doc.getUploadedBy() != null && doc.getUploadedBy().equalsIgnoreCase(currentUser))
+                .map(this::mapToDocumentResponseDto)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser) {
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new DocumentNotFoundException("Document not found with ID: " + documentId));
@@ -345,6 +387,42 @@ public class DocumentServiceImpl implements DocumentService {
     public List<DocumentResponseDto> getDocumentsByResourceForAdmin(ResourceType resourceType, String resourceId) {
         return documentRepository.findByResourceTypeAndResourceIdAndStatus(resourceType, resourceId, DocumentStatus.ACTIVE)
                 .stream()
+                .map(this::mapToDocumentResponseDto)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DocumentResponseDto> getDocumentsByResourceFilterForAdmin(DocumentFilterRequestDto filterDto) {
+        if (filterDto == null) {
+            throw new InvalidFileException("Filter payload cannot be null");
+        }
+        if (filterDto.getResourceType() == null) {
+            throw new InvalidFileException("Resource type is required");
+        }
+        if (!StringUtils.hasText(filterDto.getResourceId())) {
+            throw new InvalidFileException("Resource ID is required and cannot be empty");
+        }
+
+        List<Document> documents;
+        if (filterDto.getDocumentCategory() != null) {
+            log.info("Fetching documents for resource: {}/{}, category: {}",
+                    filterDto.getResourceType(), filterDto.getResourceId(), filterDto.getDocumentCategory());
+            documents = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+                    filterDto.getResourceType(),
+                    filterDto.getResourceId().trim(),
+                    filterDto.getDocumentCategory(),
+                    DocumentStatus.ACTIVE);
+        } else {
+            log.info("Fetching all documents for resource: {}/{}",
+                    filterDto.getResourceType(), filterDto.getResourceId());
+            documents = documentRepository.findByResourceTypeAndResourceIdAndStatus(
+                    filterDto.getResourceType(),
+                    filterDto.getResourceId().trim(),
+                    DocumentStatus.ACTIVE);
+        }
+
+        return documents.stream()
                 .map(this::mapToDocumentResponseDto)
                 .toList();
     }
@@ -447,8 +525,8 @@ public class DocumentServiceImpl implements DocumentService {
         if (!StringUtils.hasText(requestDto.getResourceId())) {
             throw new InvalidFileException("Resource ID is required and cannot be empty");
         }
-        if (!StringUtils.hasText(requestDto.getDocumentCategory())) {
-            throw new InvalidFileException("Document category is required and cannot be empty");
+        if (requestDto.getDocumentCategory() == null) {
+            throw new InvalidFileException("Document category is required");
         }
     }
 
@@ -462,8 +540,8 @@ public class DocumentServiceImpl implements DocumentService {
         if (!StringUtils.hasText(itemDto.getResourceId())) {
             throw new InvalidFileException("Resource ID is required and cannot be empty for document at index " + index);
         }
-        if (!StringUtils.hasText(itemDto.getDocumentCategory())) {
-            throw new InvalidFileException("Document category is required and cannot be empty for document at index " + index);
+        if (itemDto.getDocumentCategory() == null) {
+            throw new InvalidFileException("Document category is required for document at index " + index);
         }
     }
 

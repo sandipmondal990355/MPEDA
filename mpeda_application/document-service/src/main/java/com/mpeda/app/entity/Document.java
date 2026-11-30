@@ -1,5 +1,6 @@
 package com.mpeda.app.entity;
 
+import com.mpeda.app.enums.DocumentCategory;
 import com.mpeda.app.enums.DocumentStatus;
 import com.mpeda.app.enums.ResourceType;
 import jakarta.persistence.*;
@@ -53,8 +54,9 @@ public class Document {
     @Column(name = "resource_id", nullable = false, length = 100)
     private String resourceId;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "document_category", nullable = false, length = 100)
-    private String documentCategory;
+    private DocumentCategory documentCategory;
 
     @Column(name = "document_number", length = 500)
     private String documentNumber;

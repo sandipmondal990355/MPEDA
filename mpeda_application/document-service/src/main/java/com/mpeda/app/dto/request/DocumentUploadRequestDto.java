@@ -1,6 +1,8 @@
 package com.mpeda.app.dto.request;
 
+import com.mpeda.app.enums.DocumentCategory;
 import com.mpeda.app.enums.ResourceType;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -16,11 +18,11 @@ public class DocumentUploadRequestDto {
     @NotNull(message = "Resource type is required")
     private ResourceType resourceType;
 
-    @jakarta.validation.constraints.NotBlank(message = "Resource ID is required")
+    @NotBlank(message = "Resource ID is required")
     private String resourceId;
 
-    @jakarta.validation.constraints.NotBlank(message = "Document category is required")
-    private String documentCategory;
+    @NotNull(message = "Document category is required")
+    private DocumentCategory documentCategory;
 
     private String documentNumber;
 
