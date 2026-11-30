@@ -14,10 +14,12 @@ import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -51,6 +53,9 @@ public class OpenApiConfig {
                                 .url("https://mpeda.gov.in")))
                 .servers(List.of(
                         new Server()
+                                .url("/")
+                                .description("Direct Service URL"),
+                        new Server()
                                 .url("/master-data")
                                 .description("Nginx Gateway Path")
                 ))
@@ -70,6 +75,19 @@ public class OpenApiConfig {
                                 "Account lifecycle statuses for users"))
                         .addSchemas("StakeholderType", enumSchema(StakeholderType.values(),
                                 "Unified RBAC role enum covering all MobileRole and WebRole values")));
+    }
+
+    @Bean
+    public OpenApiCustomizer publicEndpointsSecurityCustomizer() {
+        return openApi -> {
+            if (openApi.getPaths() != null && openApi.getPaths().get("/api/v1/harbours") != null) {
+                var getOperation = openApi.getPaths().get("/api/v1/harbours").getGet();
+                if (getOperation != null) {
+                    // Override global BearerAuth requirement so Swagger UI does not require/lock this public endpoint
+                    getOperation.setSecurity(Collections.emptyList());
+                }
+            }
+        };
     }
 
     private <E extends Enum<E>> Schema<String> enumSchema(E[] values, String description) {

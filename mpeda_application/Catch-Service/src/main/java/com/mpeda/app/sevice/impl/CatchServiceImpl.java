@@ -393,11 +393,13 @@ import com.mpeda.app.mapper.CatchMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.sevice.CatchService;
 import com.mpeda.app.utils.PageUtils;
+import com.mpeda.app.utils.QuantityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -505,6 +507,27 @@ public class CatchServiceImpl implements CatchService {
         return PageResponse.from(
                 catchRepository.search(tripId, haulId, status, PageUtils.cap(pageable)),
                 catchMapper::toSummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TripCatchesResponse getCatchesByTrip(UUID tripId, UUID haulId, CatchStatus status) {
+        List<CatchRecord> records = catchRepository.findByTrip(tripId, haulId, status);
+        List<CatchResponse> speciesDetails = records.stream()
+                .map(catchMapper::toResponse)
+                .toList();
+        BigDecimal totalQuantity = QuantityUtils.qty(
+                records.stream()
+                        .map(CatchRecord::getQuantity)
+                        .filter(Objects::nonNull)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+        );
+        return TripCatchesResponse.builder()
+                .tripId(tripId)
+                .totalRecords(speciesDetails.size())
+                .totalQuantity(totalQuantity)
+                .speciesDetails(speciesDetails)
+                .build();
     }
 
     // ---------------------------------------------------------------- update

@@ -31,10 +31,9 @@ public class HarbourController {
     private final HarbourService harbourService;
 
     @GetMapping
-    @PreAuthorize(SecurityRoles.HAS_ANY_STAKEHOLDER)
     @Operation(
-        summary = "List harbours [🔒 ANY_STAKEHOLDER]",
-        description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER +
+        summary = "List harbours [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
                       "Retrieve paginated list of harbours filtered by search, state, and active status."
     )
     public ResponseEntity<ApiResponse<PagedResponse<HarbourResponse>>> listHarbours(

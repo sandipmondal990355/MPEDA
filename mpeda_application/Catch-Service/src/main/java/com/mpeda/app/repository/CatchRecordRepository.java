@@ -37,4 +37,16 @@ public interface CatchRecordRepository extends JpaRepository<CatchRecord, UUID> 
        """)
     List<CatchRecord> findByTripAndOptionalHaul(@Param("tripId") UUID tripId,
                                                 @Param("haulId") UUID haulId);
+
+    @Query("""
+       select distinct c from CatchRecord c
+       left join fetch c.locations
+       where c.tripId = :tripId
+         and (:haulId is null or c.haulId = :haulId)
+         and (:status is null or c.status = :status)
+       order by c.createdAt asc
+       """)
+    List<CatchRecord> findByTrip(@Param("tripId") UUID tripId,
+                                 @Param("haulId") UUID haulId,
+                                 @Param("status") CatchStatus status);
 }

@@ -5,7 +5,11 @@ import com.mpeda.app.enums.MobileRole;
 import com.mpeda.app.enums.StakeholderType;
 import com.mpeda.app.enums.UserStatus;
 import com.mpeda.app.enums.WebRole;
+import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.Paths;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -62,5 +66,22 @@ class OpenApiAndSecurityRolesTest {
             assertTrue(SecurityRoles.HAS_ANY_WEB_ROLE.contains("'" + role.name() + "'"),
                     "HAS_ANY_WEB_ROLE missing WebRole: " + role);
         }
+    }
+
+    @Test
+    void listHarboursOpenApiOperationClearsGlobalSecurity() throws Exception {
+        OpenApiConfig config = new OpenApiConfig();
+        OpenAPI openAPI = config.masterDataOpenAPI();
+        Operation getHarbours = new Operation().operationId("listHarbours");
+        openAPI.setPaths(new Paths().addPathItem("/api/v1/harbours", new PathItem().get(getHarbours)));
+
+        config.publicEndpointsSecurityCustomizer().customise(openAPI);
+
+        assertNotNull(getHarbours.getSecurity());
+        assertTrue(getHarbours.getSecurity().isEmpty());
+
+        String serialized = Json.mapper().writeValueAsString(openAPI);
+        assertTrue(serialized.contains("\"security\":[]"),
+                "Serialized OpenAPI must emit explicit empty security array to override global BearerAuth");
     }
 }

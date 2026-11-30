@@ -83,6 +83,9 @@ public class OpenApiConfig {
                                 .url("https://springdoc.org")))
                 .servers(List.of(
                         new Server()
+                                .url("/")
+                                .description("Local Server"),
+                        new Server()
                                 .url("/catch")
                                 .description("Nginx Gateway Path")
                 ))

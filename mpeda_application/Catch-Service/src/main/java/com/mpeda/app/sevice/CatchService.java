@@ -19,5 +19,7 @@ public interface CatchService {
 
     PageResponse<CatchResponse> searchCatches(UUID tripId, UUID haulId, CatchStatus status, Pageable pageable);
 
+    TripCatchesResponse getCatchesByTrip(UUID tripId, UUID haulId, CatchStatus status);
+
     SyncResponse synchronize(OfflineSyncRequest request);
 }

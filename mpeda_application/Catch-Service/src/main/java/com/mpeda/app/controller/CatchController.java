@@ -66,6 +66,15 @@ public class CatchController {
         return ResponseEntity.ok(catchService.searchCatches(tripId, haulId, status, pageable));
     }
 
+    // Read: get all species catch details by tripId
+    @GetMapping("/trip/{tripId}")
+    public ResponseEntity<TripCatchesResponse> getCatchesByTrip(
+            @PathVariable UUID tripId,
+            @RequestParam(required = false) UUID haulId,
+            @RequestParam(required = false) CatchStatus status) {
+        return ResponseEntity.ok(catchService.getCatchesByTrip(tripId, haulId, status));
+    }
+
 
     @PostMapping("/offline-sync")
     public ResponseEntity<SyncResponse> synchronize(@Valid @RequestBody OfflineSyncRequest request) {
