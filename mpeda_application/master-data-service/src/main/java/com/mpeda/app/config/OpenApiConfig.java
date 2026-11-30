@@ -15,6 +15,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -29,6 +30,9 @@ import java.util.List;
 public class OpenApiConfig {
 
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
+
+    @Value("${openapi.server-url:/master-data}")
+    private String primaryServerUrl = "/master-data";
 
     @Bean
     public OpenAPI masterDataOpenAPI() {
@@ -51,14 +55,7 @@ public class OpenApiConfig {
                         .license(new License()
                                 .name("Government of India / MPEDA Proprietary")
                                 .url("https://mpeda.gov.in")))
-                .servers(List.of(
-                        new Server()
-                                .url("/")
-                                .description("Direct Service URL"),
-                        new Server()
-                                .url("/master-data")
-                                .description("Nginx Gateway Path")
-                ))
+                .servers(buildServers())
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components()
                         .addSecuritySchemes(SECURITY_SCHEME_NAME, new SecurityScheme()
@@ -88,6 +85,27 @@ public class OpenApiConfig {
                 }
             }
         };
+    }
+
+    private List<Server> buildServers() {
+        Server gatewayServer = new Server()
+                .url("/master-data")
+                .description("Nginx Gateway Path");
+        Server directServer = new Server()
+                .url("/")
+                .description("Direct Service URL");
+
+        if ("/".equals(primaryServerUrl)) {
+            return List.of(directServer, gatewayServer);
+        }
+        if ("/master-data".equals(primaryServerUrl) || primaryServerUrl == null || primaryServerUrl.isBlank()) {
+            return List.of(gatewayServer, directServer);
+        }
+        return List.of(
+                new Server().url(primaryServerUrl).description("Configured Service URL"),
+                gatewayServer,
+                directServer
+        );
     }
 
     private <E extends Enum<E>> Schema<String> enumSchema(E[] values, String description) {

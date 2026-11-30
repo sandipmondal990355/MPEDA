@@ -11,6 +11,7 @@ import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.List;
@@ -83,5 +84,21 @@ class OpenApiAndSecurityRolesTest {
         String serialized = Json.mapper().writeValueAsString(openAPI);
         assertTrue(serialized.contains("\"security\":[]"),
                 "Serialized OpenAPI must emit explicit empty security array to override global BearerAuth");
+    }
+
+    @Test
+    void openApiServersPrioritizeGatewayInDevAndDirectInLocal() {
+        OpenApiConfig devConfig = new OpenApiConfig();
+        OpenAPI devOpenApi = devConfig.masterDataOpenAPI();
+        assertNotNull(devOpenApi.getServers());
+        assertEquals("/master-data", devOpenApi.getServers().get(0).getUrl());
+        assertEquals("/", devOpenApi.getServers().get(1).getUrl());
+
+        OpenApiConfig localConfig = new OpenApiConfig();
+        ReflectionTestUtils.setField(localConfig, "primaryServerUrl", "/");
+        OpenAPI localOpenApi = localConfig.masterDataOpenAPI();
+        assertNotNull(localOpenApi.getServers());
+        assertEquals("/", localOpenApi.getServers().get(0).getUrl());
+        assertEquals("/master-data", localOpenApi.getServers().get(1).getUrl());
     }
 }
