@@ -65,6 +65,9 @@ public class User {
     @Column(name = "registration_number", length = 100)
     private String registrationNumber;
 
+    @Column(name = "home_port", length = 100)
+    private String homePort;
+
     @Column(name = "address", length = 500)
     private String address;
 

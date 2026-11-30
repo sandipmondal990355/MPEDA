@@ -117,10 +117,16 @@ public class UserServiceImpl implements UserService {
             throw new UserAlreadyExistsException("User with mobile number '" + requestDto.mobileNumber() + "' already exists");
         }
 
-        // 3. Conditional validation: Registration number is mandatory for VESSEL_OPERATOR
+        // 3. Conditional validations based on mobile role
         if (requestDto.stakeholderType() == MobileRole.VESSEL_OPERATOR) {
             if (requestDto.registrationNumber() == null || requestDto.registrationNumber().trim().isEmpty()) {
                 throw new IllegalArgumentException("Registration number is mandatory for Vessel Operator (VESSEL_OPERATOR)");
+            }
+        }
+
+        if (requestDto.stakeholderType() == MobileRole.AGENT) {
+            if (requestDto.homePort() == null || requestDto.homePort().trim().isEmpty()) {
+                throw new IllegalArgumentException("Home port is mandatory for Agent (AGENT)");
             }
         }
 

@@ -378,6 +378,7 @@ class UserServiceImplCaptainTest {
                 u.getMobileVerified(),
                 Set.of("CAPTAIN"),
                 u.getRegistrationNumber(),
+                u.getHomePort(),
                 u.getAddress(),
                 u.getOrganizationDetails(),
                 u.getStatus(),
