@@ -1,6 +1,7 @@
 package com.mpeda.app.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.mpeda.app.enums.DocumentCategory;
 import com.mpeda.app.enums.DocumentStatus;
 import com.mpeda.app.enums.ResourceType;
 import lombok.AllArgsConstructor;
@@ -25,7 +26,7 @@ public class DocumentResponseDto {
     private String fileChecksum;
     private ResourceType resourceType;
     private String resourceId;
-    private String documentCategory;
+    private DocumentCategory documentCategory;
     private Integer currentVersion;
     private String uploadedBy;
     private DocumentStatus status;

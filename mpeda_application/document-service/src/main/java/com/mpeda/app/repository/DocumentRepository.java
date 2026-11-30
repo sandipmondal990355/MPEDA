@@ -1,6 +1,7 @@
 package com.mpeda.app.repository;
 
 import com.mpeda.app.entity.Document;
+import com.mpeda.app.enums.DocumentCategory;
 import com.mpeda.app.enums.DocumentStatus;
 import com.mpeda.app.enums.ResourceType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,8 +20,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
 
     List<Document> findByResourceTypeAndResourceId(ResourceType resourceType, String resourceId);
 
-    Optional<Document> findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
-            ResourceType resourceType, String resourceId, String documentCategory, DocumentStatus status);
+    List<Document> findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+            ResourceType resourceType, String resourceId, DocumentCategory documentCategory, DocumentStatus status);
 
     List<Document> findByUploadedByAndStatus(String uploadedBy, DocumentStatus status);
 
