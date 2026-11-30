@@ -1,0 +1,112 @@
+#
+#server:
+#  port: 8084
+#
+#spring:
+#  application:
+#    name: Catch-Service
+#
+#  datasource:
+#    url: jdbc:postgresql://15.207.167.185:5432/catch_service
+#    username: postgres
+#    password: pgadmin
+#    driver-class-name: org.postgresql.Driver
+#    hikari:
+#      maximum-pool-size: 10
+#      minimum-idle: 5
+#      connection-timeout: 30000
+#      idle-timeout: 600000
+#      max-lifetime: 1800000
+#
+#  jpa:
+#    hibernate:
+#      ddl-auto: update          # Use validate with Flyway (never use update/create in prod)
+#    show-sql: false
+#    open-in-view: false
+#    properties:
+#      hibernate:
+#        format_sql: true
+#        jdbc:
+#          time_zone: UTC
+#        dialect: org.hibernate.dialect.PostgreSQLDialect
+#
+#  flyway:
+#    enabled: true
+#    baseline-on-migrate: true
+#    locations: classpath:db/migration
+#    schemas: public
+#
+#
+## Springdoc OpenAPI (Swagger UI)
+#springdoc:
+#  api-docs:
+#    path: /v3/api-docs
+#    enabled: true
+#  swagger-ui:
+#    path: /swagger-ui.html
+#    enabled: true
+#    operations-sorter: method
+#    tags-sorter: alpha
+#    try-it-out-enabled: true
+#    filter: true
+#  show-actuator: false
+#  packages-to-scan: com.mpeda          # change if your base package is different
+#  paths-to-match: /**
+#
+## Logging (helpful during development)
+#logging:
+#  level:
+#    root: INFO
+#    org.springframework.web: INFO
+#    org.springframework.security: INFO
+#    org.hibernate.SQL: DEBUG
+#    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+#    org.flywaydb: INFO
+
+spring:
+  application:
+    name: Catch-Service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://10.0.0.221:5432/catch_service}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:pgadmin}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      idle-timeout: 30000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+
+server:
+  port: ${PORT:8084}
+
+jwt:
+  secret: ${JWT_SECRET:${APPLICATION_JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}}
+  access-token-expiration-ms: 900000
+  refresh-token-expiration-ms: 7200000
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: alpha
+    tagsSorter: alpha
+
+logging:
+  level:
+    root: INFO
+    com.mpeda.app: DEBUG
+    org.springframework.web: INFO
+    org.hibernate.SQL: INFO

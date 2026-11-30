@@ -1,0 +1,64 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    password: root
+    url: jdbc:postgresql://localhost:5432/Identity-Service
+    username: postgres
+    hikari:
+      connection-timeout: 60000
+      maximum-pool-size: 10
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 25MB
+      max-request-size: 50MB
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: m.harikascm@gmail.com
+    password: eoyfwcxkgzkrnbeu
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+application:
+  jwt:
+    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+    access-token-expiration-ms: 1296000000 # 15 days (1,296,000,000 ms)
+    refresh-token-expiration-ms: 1382400000 # 16 days (1,382,400,000 ms)
+  otp:
+    expiration-minutes: 5
+    max-attempts: 3
+
+msg91:
+  authkey: 457632AHR1tnOyId686504b7P1
+  templateId: 68662eacd6fc05030d298cc3
+  otp:
+    expiry: 5
+  real_time_response: 1
+  noproxy: true
+  url: https://control.msg91.com/api/v5/otp
+  "url.send": https://control.msg91.com/api/v5/otp
+  "url.verify": https://control.msg91.com/api/v5/otp/verify
+  "url.retry": https://control.msg91.com/api/v5/otp/retry
