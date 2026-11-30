@@ -16,6 +16,8 @@ public class StartTripRequest {
     private UUID vesselId;
     @NotNull
     private UUID masterUserId;
+    @NotBlank @Size(max = 150)
+    private String captainName;
     @NotNull
     private UUID departurePortId;
     @NotNull

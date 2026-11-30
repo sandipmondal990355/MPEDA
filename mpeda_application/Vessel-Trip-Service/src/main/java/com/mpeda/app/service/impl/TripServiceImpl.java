@@ -164,6 +164,7 @@ public class TripServiceImpl implements TripService {
         trip.setTripNo(generateTripNo());
         trip.setVesselId(request.getVesselId());
         trip.setMasterUserId(request.getMasterUserId());
+        trip.setCaptainName(request.getCaptainName().trim());
         trip.setDeparturePortId(request.getDeparturePortId());
         trip.setDepartureAt(request.getDepartureAt());
         trip.setDepartureTime(request.getDepartureTime());

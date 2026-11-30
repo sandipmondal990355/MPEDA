@@ -17,6 +17,7 @@ public class TripMapper {
                 .tripNo(trip.getTripNo())
                 .vesselId(trip.getVesselId())
                 .masterUserId(trip.getMasterUserId())
+                .captainName(trip.getCaptainName())
                 .departurePortId(trip.getDeparturePortId())
                 .departureAt(trip.getDepartureAt())
                 .departureTime(trip.getDepartureTime())
