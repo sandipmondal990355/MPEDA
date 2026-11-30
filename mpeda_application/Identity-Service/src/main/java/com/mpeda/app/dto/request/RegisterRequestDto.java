@@ -50,5 +50,9 @@ public record RegisterRequestDto(
 
     @Schema(description = "[CONDITIONAL] Registration number (* Mandatory for VESSEL_OPERATOR)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "")
     @Size(max = 100, message = "Registration number cannot exceed 100 characters")
-    String registrationNumber
+    String registrationNumber,
+
+    @Schema(description = "[CONDITIONAL] Home port (* Mandatory for AGENT)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "Kochi")
+    @Size(max = 100, message = "Home port cannot exceed 100 characters")
+    String homePort
 ) {}

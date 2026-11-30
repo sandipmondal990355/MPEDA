@@ -46,6 +46,9 @@ public record UserResponseDto(
         @Schema(description = "Official registration or license number", example = "REG-MPEDA-2026-001")
         String registrationNumber,
 
+        @Schema(description = "Home port / harbor (for Agent)", example = "Kochi")
+        String homePort,
+
         @Schema(description = "Physical address", example = "Industrial Area, Kochi")
         String address,
 

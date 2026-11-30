@@ -79,7 +79,7 @@ public class AuthController {
 
     @Operation(
         summary = "Register new user", 
-        description = "Register a new stakeholder user. Returns user ID and a temporary 1-hour registration token to authenticate KYC document upload and vessel registration. Fields marked with * are mandatory. Registration number is mandatory for VESSEL_OPERATOR."
+        description = "Register a new stakeholder user. Returns user ID and a temporary 1-hour registration token to authenticate KYC document upload and vessel registration. Fields marked with * are mandatory. Registration number is mandatory for VESSEL_OPERATOR. Home port is mandatory for AGENT."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Registration payload (* indicates mandatory fields)",
@@ -100,7 +100,8 @@ public class AuthController {
                   "email": "",
                   "stakeholderType": "",
                   "language": "",
-                  "registrationNumber": ""
+                  "registrationNumber": "",
+                  "homePort": ""
                 }
                 """
             )
