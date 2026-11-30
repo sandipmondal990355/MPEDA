@@ -6,6 +6,7 @@ import com.mpeda.app.entity.CatchRecord;
 import com.mpeda.app.enums.CatchStatus;
 import com.mpeda.app.mapper.CatchMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
+import com.mpeda.app.sevice.SpeciesLookupService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +16,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,11 +30,14 @@ class CatchServiceImplTripTest {
     @Mock
     private CatchRecordRepository catchRepository;
 
+    @Mock
+    private SpeciesLookupService speciesLookupService;
+
     private CatchServiceImpl catchService;
 
     @BeforeEach
     void setUp() {
-        catchService = new CatchServiceImpl(catchRepository, new CatchMapper());
+        catchService = new CatchServiceImpl(catchRepository, new CatchMapper(), speciesLookupService);
     }
 
     @Test
@@ -43,20 +49,27 @@ class CatchServiceImplTripTest {
 
         CatchRecord first = record(tripId, haulId, species1, "12.500", "9.9312000", "76.2673000", CatchStatus.SUBMITTED);
         CatchRecord second = record(tripId, haulId, species2, "7.255", "9.9400000", "76.2700000", CatchStatus.SUBMITTED);
+        CatchRecord thirdSameSpecies = record(tripId, UUID.randomUUID(), species1, "3.000", "9.9500000", "76.2800000", CatchStatus.SUBMITTED);
 
         when(catchRepository.findByTrip(tripId, haulId, CatchStatus.SUBMITTED))
-                .thenReturn(List.of(first, second));
+                .thenReturn(List.of(first, second, thirdSameSpecies));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(species1, species2)))
+                .thenReturn(Map.of(species1, "Yellowfin Tuna"));
 
         TripCatchesResponse response = catchService.getCatchesByTrip(tripId, haulId, CatchStatus.SUBMITTED);
 
         assertThat(response.getTripId()).isEqualTo(tripId);
-        assertThat(response.getTotalRecords()).isEqualTo(2);
-        assertThat(response.getTotalQuantity()).isEqualByComparingTo("19.755");
-        assertThat(response.getSpeciesDetails()).hasSize(2);
+        assertThat(response.getTotalRecords()).isEqualTo(3);
+        assertThat(response.getTotalQuantity()).isEqualByComparingTo("22.755");
+        assertThat(response.getSpeciesDetails()).hasSize(3);
         assertThat(response.getSpeciesDetails().get(0).getSpeciesId()).isEqualTo(species1);
+        assertThat(response.getSpeciesDetails().get(0).getSpeciesName()).isEqualTo("Yellowfin Tuna");
         assertThat(response.getSpeciesDetails().get(0).getLatitude()).isEqualByComparingTo("9.9312000");
         assertThat(response.getSpeciesDetails().get(1).getSpeciesId()).isEqualTo(species2);
+        assertThat(response.getSpeciesDetails().get(1).getSpeciesName()).isNull();
+        assertThat(response.getSpeciesDetails().get(2).getSpeciesName()).isEqualTo("Yellowfin Tuna");
         verify(catchRepository).findByTrip(tripId, haulId, CatchStatus.SUBMITTED);
+        verify(speciesLookupService).findSpeciesNamesByIds(Set.of(species1, species2));
     }
 
     @Test

@@ -52,6 +52,7 @@ class CatchControllerTripTest {
                         .id(catchId)
                         .tripId(tripId)
                         .speciesId(speciesId)
+                        .speciesName("Indian Mackerel")
                         .quantity(new BigDecimal("15.500"))
                         .unit("KG")
                         .status(CatchStatus.SUBMITTED)
@@ -66,7 +67,8 @@ class CatchControllerTripTest {
                 .andExpect(jsonPath("$.totalRecords").value(1))
                 .andExpect(jsonPath("$.totalQuantity").value(15.5))
                 .andExpect(jsonPath("$.speciesDetails[0].id").value(catchId.toString()))
-                .andExpect(jsonPath("$.speciesDetails[0].speciesId").value(speciesId.toString()));
+                .andExpect(jsonPath("$.speciesDetails[0].speciesId").value(speciesId.toString()))
+                .andExpect(jsonPath("$.speciesDetails[0].speciesName").value("Indian Mackerel"));
 
         verify(catchService).getCatchesByTrip(tripId, null, null);
     }

@@ -58,3 +58,17 @@ tasks.named('test') {
 tasks.named('bootRun') {
 	systemProperty 'user.timezone', 'UTC'
 }
+
+tasks.withType(JavaCompile).configureEach {
+	options.compilerArgs.add('-parameters')
+}
+
+eclipse {
+	jdt {
+		file {
+			withProperties { properties ->
+				properties['org.eclipse.jdt.core.compiler.codegen.methodParameters'] = 'generate'
+			}
+		}
+	}
+}

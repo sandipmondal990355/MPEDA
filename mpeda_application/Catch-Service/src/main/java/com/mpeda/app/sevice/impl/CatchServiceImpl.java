@@ -392,6 +392,7 @@ import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.mapper.CatchMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.sevice.CatchService;
+import com.mpeda.app.sevice.SpeciesLookupService;
 import com.mpeda.app.utils.PageUtils;
 import com.mpeda.app.utils.QuantityUtils;
 import lombok.RequiredArgsConstructor;
@@ -415,13 +416,14 @@ public class CatchServiceImpl implements CatchService {
 
     private final CatchRecordRepository catchRepository;
     private final CatchMapper catchMapper;
+    private final SpeciesLookupService speciesLookupService;
 
     // ---------------------------------------------------------------- create
 
     @Override
     @Transactional
     public List<CatchResponse> createCatch(CreateCatchRequest request) {
-        return createRows(request, false).rows().stream().map(catchMapper::toResponse).toList();
+        return enrichSpeciesNames(createRows(request, false).rows().stream().map(catchMapper::toResponse).toList());
     }
 
     private record CreateOutcome(List<CatchRecord> rows, int created) {}
@@ -497,25 +499,27 @@ public class CatchServiceImpl implements CatchService {
     @Override
     @Transactional(readOnly = true)
     public CatchResponse getCatch(UUID catchId) {
-        return catchMapper.toResponse(load(catchId));
+        return enrichSpeciesName(catchMapper.toResponse(load(catchId)));
     }
 
     @Override
     @Transactional(readOnly = true)
     public PageResponse<CatchResponse> searchCatches(UUID tripId, UUID haulId,
                                                      CatchStatus status, Pageable pageable) {
-        return PageResponse.from(
+        PageResponse<CatchResponse> page = PageResponse.from(
                 catchRepository.search(tripId, haulId, status, PageUtils.cap(pageable)),
                 catchMapper::toSummary);
+        enrichSpeciesNames(page.getContent());
+        return page;
     }
 
     @Override
     @Transactional(readOnly = true)
     public TripCatchesResponse getCatchesByTrip(UUID tripId, UUID haulId, CatchStatus status) {
         List<CatchRecord> records = catchRepository.findByTrip(tripId, haulId, status);
-        List<CatchResponse> speciesDetails = records.stream()
+        List<CatchResponse> speciesDetails = enrichSpeciesNames(records.stream()
                 .map(catchMapper::toResponse)
-                .toList();
+                .toList());
         BigDecimal totalQuantity = QuantityUtils.qty(
                 records.stream()
                         .map(CatchRecord::getQuantity)
@@ -568,7 +572,7 @@ public class CatchServiceImpl implements CatchService {
             catchMapper.applyUpdate(catchRecord, request);
             responses.add(catchMapper.toResponse(catchRepository.save(catchRecord)));
         }
-        return responses;
+        return enrichSpeciesNames(responses);
     }
 
     private void validateUpdateRequest(UpdateCatchRequest request) {
@@ -622,7 +626,7 @@ public class CatchServiceImpl implements CatchService {
             }
             responses.add(catchMapper.toResponse(catchRecord));  // already SUBMITTED = idempotent
         }
-        return responses;
+        return enrichSpeciesNames(responses);
     }
 
     // ----------------------------------------------------------- offline sync
@@ -695,5 +699,35 @@ public class CatchServiceImpl implements CatchService {
     private static String generateCatchNo() {
         return "CAT-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + "-"
                 + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+    }
+
+    private CatchResponse enrichSpeciesName(CatchResponse response) {
+        if (response == null) {
+            return null;
+        }
+        enrichSpeciesNames(List.of(response));
+        return response;
+    }
+
+    /** Resolves distinct speciesIds in a single query against masterdata_db.species. */
+    private List<CatchResponse> enrichSpeciesNames(List<CatchResponse> responses) {
+        if (responses == null || responses.isEmpty()) {
+            return responses;
+        }
+        Set<UUID> speciesIds = responses.stream()
+                .map(CatchResponse::getSpeciesId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (speciesIds.isEmpty()) {
+            return responses;
+        }
+        Map<UUID, String> speciesNames = speciesLookupService.findSpeciesNamesByIds(speciesIds);
+        for (CatchResponse response : responses) {
+            UUID speciesId = response.getSpeciesId();
+            if (speciesId != null) {
+                response.setSpeciesName(speciesNames.get(speciesId));
+            }
+        }
+        return responses;
     }
 }

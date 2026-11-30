@@ -49,18 +49,18 @@ public class CatchController {
 
     // Read: get one catch
     @GetMapping("/{catchId}")
-    public ResponseEntity<CatchResponse> getCatch(@PathVariable UUID catchId) {
+    public ResponseEntity<CatchResponse> getCatch(@PathVariable("catchId") UUID catchId) {
         return ResponseEntity.ok(catchService.getCatch(catchId));
     }
 
     // Read: search catches
     @GetMapping
     public ResponseEntity<PageResponse<CatchResponse>> searchCatches(
-            @RequestParam(required = false) UUID tripId,
-            @RequestParam(required = false) UUID haulId,
-            @RequestParam(required = false) CatchStatus status,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+            @RequestParam(value = "tripId", required = false) UUID tripId,
+            @RequestParam(value = "haulId", required = false) UUID haulId,
+            @RequestParam(value = "status", required = false) CatchStatus status,
+            @RequestParam(value = "page", defaultValue = "0") @Min(0) int page,
+            @RequestParam(value = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         return ResponseEntity.ok(catchService.searchCatches(tripId, haulId, status, pageable));
@@ -69,9 +69,9 @@ public class CatchController {
     // Read: get all species catch details by tripId
     @GetMapping("/trip/{tripId}")
     public ResponseEntity<TripCatchesResponse> getCatchesByTrip(
-            @PathVariable UUID tripId,
-            @RequestParam(required = false) UUID haulId,
-            @RequestParam(required = false) CatchStatus status) {
+            @PathVariable("tripId") UUID tripId,
+            @RequestParam(value = "haulId", required = false) UUID haulId,
+            @RequestParam(value = "status", required = false) CatchStatus status) {
         return ResponseEntity.ok(catchService.getCatchesByTrip(tripId, haulId, status));
     }
 

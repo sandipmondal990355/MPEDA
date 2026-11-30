@@ -66,6 +66,7 @@ public class CatchResponse {
     private UUID tripId;
     private UUID haulId;
     private UUID speciesId;
+    private String speciesName;
     private BigDecimal quantity;
     private String unit;
     private Integer totalBox;

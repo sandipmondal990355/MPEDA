@@ -39,45 +39,46 @@ public class LandingController {
     // Search landings
     @GetMapping
     public ResponseEntity<PageResponse<LandingResponse>> searchLandings(
-            @RequestParam(required = false) UUID tripId,
-            @RequestParam(required = false) UUID landingCentreId,
-            @RequestParam(required = false) LandingStatus status,
-            @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+            @RequestParam(value = "tripId", required = false) UUID tripId,
+            @RequestParam(value = "landingCentreId", required = false) UUID landingCentreId,
+            @RequestParam(value = "status", required = false) LandingStatus status,
+            @RequestParam(value = "page", defaultValue = "0") @Min(0) int page,
+            @RequestParam(value = "size", defaultValue = "20") @Min(1) @Max(100) int size) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "landedAt"));
         return ResponseEntity.ok(landingService.searchLandings(tripId, landingCentreId, status, pageable));
     }
 
     // 8. Get landing
     @GetMapping("/{landingId}")
-    public ResponseEntity<LandingResponse> getLanding(@PathVariable UUID landingId) {
+    public ResponseEntity<LandingResponse> getLanding(@PathVariable("landingId") UUID landingId) {
         return ResponseEntity.ok(landingService.getLanding(landingId));
     }
 
     // Update landing / change status
     @PutMapping("/{landingId}")
-    public ResponseEntity<LandingResponse> updateLanding(@PathVariable UUID landingId,
+    public ResponseEntity<LandingResponse> updateLanding(@PathVariable("landingId") UUID landingId,
                                                          @Valid @RequestBody UpdateLandingRequest request) {
         return ResponseEntity.ok(landingService.updateLanding(landingId, request));
     }
 
     // Delete landing
     @DeleteMapping("/{landingId}")
-    public ResponseEntity<Void> deleteLanding(@PathVariable UUID landingId) {
+    public ResponseEntity<Void> deleteLanding(@PathVariable("landingId") UUID landingId) {
         landingService.deleteLanding(landingId);
         return ResponseEntity.noContent().build();
     }
 
     // 7. Add landing item
     @PostMapping("/{landingId}/items")
-    public ResponseEntity<LandingItemResponse> addItem(@PathVariable UUID landingId,
+    public ResponseEntity<LandingItemResponse> addItem(@PathVariable("landingId") UUID landingId,
                                                        @Valid @RequestBody CatchQuantityRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(landingService.addItem(landingId, request));
     }
 
     // Remove landing item
     @DeleteMapping("/{landingId}/items/{itemId}")
-    public ResponseEntity<Void> deleteItem(@PathVariable UUID landingId, @PathVariable UUID itemId) {
+    public ResponseEntity<Void> deleteItem(@PathVariable("landingId") UUID landingId,
+                                           @PathVariable("itemId") UUID itemId) {
         landingService.deleteItem(landingId, itemId);
         return ResponseEntity.noContent().build();
     }

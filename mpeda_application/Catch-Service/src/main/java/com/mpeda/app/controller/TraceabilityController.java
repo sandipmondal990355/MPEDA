@@ -20,7 +20,7 @@ public class TraceabilityController {
 
     // 11. Traceability chain
     @GetMapping("/{lotId}")
-    public ResponseEntity<TraceabilityResponse> getTraceability(@PathVariable UUID lotId) {
+    public ResponseEntity<TraceabilityResponse> getTraceability(@PathVariable("lotId") UUID lotId) {
         return ResponseEntity.ok(lotService.getTraceability(lotId));
     }
 }
