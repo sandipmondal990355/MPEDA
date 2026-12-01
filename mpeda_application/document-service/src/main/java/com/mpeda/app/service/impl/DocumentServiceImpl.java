@@ -292,7 +292,7 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser) {
+    public List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser, boolean isCaptain) {
         if (filterDto == null) {
             throw new InvalidFileException("Filter payload cannot be null");
         }
@@ -306,6 +306,28 @@ public class DocumentServiceImpl implements DocumentService {
             throw new AccessDeniedException("Authentication is required to access your documents");
         }
 
+        // If the logged in user has role as "CAPTAIN", fetch its Signatures documents based on resourceId
+        if (isCaptain) {
+            log.info("Caller has CAPTAIN role. Fetching signature documents for resourceId: {}", filterDto.getResourceId());
+            List<Document> signatureDocs;
+            if (filterDto.getResourceType() != null) {
+                signatureDocs = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+                        filterDto.getResourceType(),
+                        filterDto.getResourceId().trim(),
+                        DocumentCategory.OWNER_SIGNATURE,
+                        DocumentStatus.ACTIVE);
+            } else {
+                signatureDocs = documentRepository.findByResourceIdAndDocumentCategoryAndStatus(
+                        filterDto.getResourceId().trim(),
+                        DocumentCategory.OWNER_SIGNATURE,
+                        DocumentStatus.ACTIVE);
+            }
+            return signatureDocs.stream()
+                    .map(this::mapToDocumentResponseDto)
+                    .toList();
+        }
+
+        // Keep everything as it is for regular users (owner-scoped)
         List<Document> documents;
         if (filterDto.getDocumentCategory() != null) {
             log.info("Fetching documents for user: {}, resource: {}/{}, category: {}",
@@ -504,6 +526,22 @@ public class DocumentServiceImpl implements DocumentService {
     @Transactional(readOnly = true)
     public List<DocumentResponseDto> getDocumentsByResourceIdForAdmin(String resourceId) {
         return documentRepository.findByResourceIdAndStatus(resourceId, DocumentStatus.ACTIVE)
+                .stream()
+                .map(this::mapToDocumentResponseDto)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DocumentResponseDto> getCaptainSignatureDocumentsByResourceId(String resourceId) {
+        if (!StringUtils.hasText(resourceId)) {
+            throw new InvalidFileException("Resource ID is required and cannot be empty");
+        }
+        log.info("Fetching signature documents for CAPTAIN on resourceId: {}", resourceId);
+        return documentRepository.findByResourceIdAndDocumentCategoryAndStatus(
+                        resourceId.trim(),
+                        DocumentCategory.OWNER_SIGNATURE,
+                        DocumentStatus.ACTIVE)
                 .stream()
                 .map(this::mapToDocumentResponseDto)
                 .toList();
