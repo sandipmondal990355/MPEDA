@@ -157,4 +157,10 @@ public class TripController {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "arrivalAt"));
         return ResponseEntity.ok(landingService.getTodaysLandings(homePortId, homePortName, pageable));
     }
+
+    // GET - http://localhost:8083/api/v1/trips/today/count
+    @GetMapping("/today/count")
+    public ResponseEntity<TodayCountResponse> getTodayCounts() {
+        return ResponseEntity.ok(landingService.getTodayCounts());
+    }
 }

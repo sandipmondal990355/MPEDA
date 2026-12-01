@@ -4,6 +4,7 @@ import com.mpeda.app.client.MasterDataClient;
 import com.mpeda.app.dto.HomePortLandingResponse;
 import com.mpeda.app.dto.LandingTripDto;
 import com.mpeda.app.dto.PageResponse;
+import com.mpeda.app.dto.TodayCountResponse;
 import com.mpeda.app.dto.client.HarbourDto;
 import com.mpeda.app.dto.client.VesselDto;
 import com.mpeda.app.entity.Trip;
@@ -98,6 +99,18 @@ public class LandingServiceImpl implements LandingService {
                 .timezone(timezone)
                 .totalLandingsToday(page.getTotalElements())
                 .landings(landings)
+                .build();
+    }
+
+    @Override
+    public TodayCountResponse getTodayCounts() {
+        // TODO: replace the dummy values below with real counts once the weighing / purchase data exists
+        return TodayCountResponse.builder()
+                .date(LocalDate.now(ZoneId.of(timezone)))
+                .todaysLandings(24)
+                .pendingWeighing(8)
+                .completed(16)
+                .pendingPurchase(5)
                 .build();
     }
 
