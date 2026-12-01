@@ -230,12 +230,12 @@ public class VesselServiceImpl implements VesselService {
                 .isLast(to >= eligible.size())
                 .build();
 
-        // Step 4: one document for the owner, by resourceId = vesselId (first document found, stops at first hit)
+        // Step 4: owner's signature document. It is stored with resourceId = vesselId, so check the owner's
+        // eligible vessels in order and take the first OWNER_SIGNATURE found (the captain's token is forwarded).
         VesselDocumentDto document = null;
         for (VesselEntity v : eligible) {
-            List<VesselDocumentDto> docs = documentClient.getDocumentsByVesselId(v.getId());
-            if (!docs.isEmpty()) {
-                document = docs.get(0);
+            document = documentClient.getOwnerSignatureDocument(v.getId()).orElse(null);
+            if (document != null) {
                 break;
             }
         }

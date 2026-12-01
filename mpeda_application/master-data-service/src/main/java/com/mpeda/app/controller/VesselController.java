@@ -127,7 +127,7 @@ public class VesselController {
             description = SecurityRoles.SWAGGER_CAPTAIN +
                     "Returns the owner's details (taken from the CAPTAIN token claims, once) and a paginated list of the owner's " +
                     "vessels that have no ACTIVE trip (each with its total trip count, no trip list). The response also carries " +
-                    "one signatureDocument fetched from Document-Service by vesselId (resourceId)."
+                    "the owner's signatureDocument (OWNER_SIGNATURE) fetched from Document-Service by vesselId (resourceId)."
     )
     public ResponseEntity<ApiResponse<OwnerVesselsResponse>> getOwnerVesselsWithoutActiveTrip(
             @PathVariable UUID ownerId,

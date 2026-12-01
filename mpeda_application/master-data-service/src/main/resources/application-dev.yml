@@ -38,8 +38,7 @@ services:
     url: ${CATCH_SERVICE_URL:http://10.0.6.61:8084}
   document:
     url: ${DOCUMENT_SERVICE_URL:http://10.0.6.61:8085}
-    vessel-resource-type: VESSEL_SERVICE
-    signature-category: ${DOCUMENT_SIGNATURE_CATEGORY:SIGNATURE}
+
 
 springdoc:
   api-docs:
