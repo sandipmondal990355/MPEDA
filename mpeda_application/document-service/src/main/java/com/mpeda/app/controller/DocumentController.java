@@ -164,8 +164,8 @@ public class DocumentController {
                                 .success("Documents fetched successfully", response));
         }
 
-        @PostMapping({"/resource/filter", "/resource"})
-        @Operation(summary = "Get all documents for a specific resource uploaded by caller with optional category filter", description = "Fetches active documents linked to a resource uploaded by the authenticated user via JSON payload. 'resourceType' and 'resourceId' are mandatory; 'documentCategory' is optional. If category is omitted, returns all documents owned by the caller for this resource.")
+        @PostMapping({ "/resource/filter" })
+        @Operation(summary = "Get all documents for a specific resource uploaded by caller with optional category filter", description = "Fetches active documents linked to a resource uploaded by the authenticated user via JSON payload. 'resourceType' and 'resourceId' are mandatory; 'documentCategory' is optional. If category is omitted, returns all documents owned by the caller for this resource. If the caller has role CAPTAIN, signature documents are fetched based on resourceId.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Documents fetched successfully", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = DocumentResponseDto.class)))),
                         @ApiResponse(responseCode = "400", description = "Validation failed: missing resourceType or resourceId"),
@@ -175,7 +175,7 @@ public class DocumentController {
                         @Valid @RequestBody DocumentFilterRequestDto filterDto) {
 
                 List<DocumentResponseDto> response = documentService.getDocumentsByResourceFilter(filterDto,
-                                getAuthenticatedUser());
+                                getAuthenticatedUser(), isCaptain());
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
                                 .success("Documents fetched successfully", response));
         }
@@ -268,13 +268,29 @@ public class DocumentController {
                 return "ANONYMOUS";
         }
 
+        private boolean isCaptain() {
+                org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
+                                .getContext().getAuthentication();
+                if (auth == null || !auth.isAuthenticated()) {
+                        return false;
+                }
+                return auth.getAuthorities().stream()
+                                .anyMatch(a -> "ROLE_CAPTAIN".equalsIgnoreCase(a.getAuthority())
+                                                || "CAPTAIN".equalsIgnoreCase(a.getAuthority()));
+        }
+
         @GetMapping("/resource/{resourceId}")
         @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'CAPTAIN')")
-        @Operation(summary = "Get all documents for a resourceId, any resource type (Admin/Super Admin/Captain only)", description = "Retrieves all active documents whose resourceId matches, across all resource types and users.")
+        @Operation(summary = "Get all documents for a resourceId, any resource type (Admin/Super Admin/Captain only)", description = "Retrieves all active documents whose resourceId matches, across all resource types and users. If caller is CAPTAIN, signature documents are returned.")
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResourceId(
                         @Parameter(description = "Resource ID (e.g. vessel UUID)", required = true) @PathVariable("resourceId") String resourceId) {
 
-                List<DocumentResponseDto> response = documentService.getDocumentsByResourceIdForAdmin(resourceId);
+                List<DocumentResponseDto> response;
+                if (isCaptain()) {
+                        response = documentService.getCaptainSignatureDocumentsByResourceId(resourceId);
+                } else {
+                        response = documentService.getDocumentsByResourceIdForAdmin(resourceId);
+                }
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
                                 .success("Documents fetched successfully", response));
         }

@@ -33,7 +33,13 @@ public interface DocumentService {
 
     List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser);
 
-    List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser);
+    List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser, boolean isCaptain);
+
+    default List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser) {
+        return getDocumentsByResourceFilter(filterDto, currentUser, false);
+    }
+
+    List<DocumentResponseDto> getCaptainSignatureDocumentsByResourceId(String resourceId);
 
     List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser);
 

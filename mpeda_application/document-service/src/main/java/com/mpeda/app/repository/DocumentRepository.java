@@ -28,4 +28,6 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     boolean existsByFileChecksumAndStatus(String fileChecksum, DocumentStatus status);
 
     List<Document> findByResourceIdAndStatus(String resourceId, DocumentStatus status);
+
+    List<Document> findByResourceIdAndDocumentCategoryAndStatus(String resourceId, DocumentCategory documentCategory, DocumentStatus status);
 }
