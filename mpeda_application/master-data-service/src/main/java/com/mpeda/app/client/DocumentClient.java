@@ -6,13 +6,14 @@ import com.mpeda.app.security.ServiceTokenProvider;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import com.mpeda.app.dto.response.VesselDocumentDto;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -26,6 +27,9 @@ public class DocumentClient {
 
     /** Jackson 2 mapper used to parse responses (RestClient's own converter cannot bind com.fasterxml JsonNode). */
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final String RESOURCE_TYPE = "VESSEL_SERVICE";
+    private static final String SIGNATURE_CATEGORY = "OWNER_SIGNATURE";
 
     private final RestClient restClient;
     private final String baseUrl;
@@ -62,34 +66,53 @@ public class DocumentClient {
     }
 
     /**
-     * Fetches all active documents stored with resourceId = vesselId (any resource type / category).
-     * Uses an internal ADMIN service token because the endpoint is restricted to ADMIN / SUPER_ADMIN.
-     * Fails gracefully: returns an empty list if the document service is unavailable.
+     * Fetches the owner's signature document stored against a vessel (resourceId = vesselId):
+     * POST /api/v1/documents/resource/filter  {resourceType, resourceId, documentCategory}.
+     * <p>
+     * The caller's (CAPTAIN) token is forwarded. For a CAPTAIN, Document-Service returns the OWNER_SIGNATURE
+     * document(s) of the resourceId regardless of who uploaded them. If several exist, the latest is used.
+     * Fails gracefully: returns empty if the document service is unavailable or has no signature.
      */
-    public List<VesselDocumentDto> getDocumentsByVesselId(UUID vesselId) {
-        List<VesselDocumentDto> documents = new ArrayList<>();
+    public Optional<VesselDocumentDto> getOwnerSignatureDocument(UUID vesselId) {
         try {
-            JsonNode response = fetchJson(
-                    baseUrl + "/api/v1/documents/resource/{resourceId}",
-                    tokenProvider.generateInternalAdminToken(), vesselId.toString());
+            String payload = JSON.writeValueAsString(Map.of(
+                    "resourceType", RESOURCE_TYPE,
+                    "resourceId", vesselId.toString(),
+                    "documentCategory", SIGNATURE_CATEGORY));
 
-            if (response != null && response.has("data") && response.get("data").isArray()) {
-                for (JsonNode doc : response.get("data")) {
-                    String id = doc.path("id").asText(null);
-                    documents.add(VesselDocumentDto.builder()
-                            .documentId(id != null ? UUID.fromString(id) : null)
-                            .originalFileName(doc.path("originalFileName").asText(null))
-                            .contentType(doc.path("contentType").asText(null))
-                            .documentCategory(doc.path("documentCategory").asText(null))
-                            .viewUrl(doc.path("viewUrl").asText(null))
-                            .downloadUrl(doc.path("downloadUrl").asText(null))
-                            .build());
+            String body = restClient.post()
+                    .uri(baseUrl + "/api/v1/documents/resource/filter")
+                    .header(HttpHeaders.AUTHORIZATION, tokenProvider.resolveAuthorizationHeader())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(payload)
+                    .retrieve()
+                    .body(String.class);
+
+            JsonNode response = body == null || body.isBlank() ? null : JSON.readTree(body);
+            if (response == null || !response.path("data").isArray() || response.get("data").isEmpty()) {
+                log.info("No {} document found for vesselId {}", SIGNATURE_CATEGORY, vesselId);
+                return Optional.empty();
+            }
+
+            JsonNode latest = null;
+            for (JsonNode doc : response.get("data")) {
+                if (latest == null || doc.path("updatedAt").asText("").compareTo(latest.path("updatedAt").asText("")) > 0) {
+                    latest = doc;
                 }
             }
+            String id = latest.path("id").asText(null);
+            return Optional.of(VesselDocumentDto.builder()
+                    .documentId(id != null ? UUID.fromString(id) : null)
+                    .originalFileName(latest.path("originalFileName").asText(null))
+                    .contentType(latest.path("contentType").asText(null))
+                    .documentCategory(latest.path("documentCategory").asText(null))
+                    .viewUrl(latest.path("viewUrl").asText(null))
+                    .downloadUrl(latest.path("downloadUrl").asText(null))
+                    .build());
         } catch (Exception ex) {
-            log.warn("Could not fetch documents for vesselId {}: {}", vesselId, ex.getMessage());
+            log.warn("Could not fetch signature document for vesselId {}: {}", vesselId, ex.getMessage());
+            return Optional.empty();
         }
-        return documents;
     }
 
     /** GETs the URL as raw text and parses it with Jackson 2, avoiding RestClient JsonNode binding. */
