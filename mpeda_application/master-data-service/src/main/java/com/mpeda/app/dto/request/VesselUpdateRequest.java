@@ -1,5 +1,6 @@
 package com.mpeda.app.dto.request;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.mpeda.app.entity.enums.VesselStatus;
 import jakarta.validation.constraints.NotBlank;
@@ -56,15 +57,24 @@ public class VesselUpdateRequest {
     @Size(max = 50, message = "Call sign must not exceed 50 characters")
     private String callSign;
 
-    @Schema(description = "Fishing gear used (e.g. trawl net, gill net, long line)", example = "Trawl net")
-    @Size(max = 500, message = "Fishing gear must not exceed 500 characters")
+    @ArraySchema(
+            arraySchema = @Schema(
+                    description = "List of fishing gear UUIDs (fetch valid IDs from GET /api/v1/gears)",
+                    example = "[\"3fa85f64-5717-4562-b3fc-2c963f66afa6\"]"
+            ),
+            schema = @Schema(
+                    description = "Fishing gear UUID",
+                    example = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            )
+    )
+    @Size(max = 500, message = "Fishing gear list must not exceed 500 items")
     private List<UUID> fishingGear;
 
     @Schema(description = "Registered address of the vessel", example = "123 Ocean Drive, Kochi, Kerala, India")
     @Size(max = 500, message = "Address must not exceed 500 characters")
     private String address;
 
-    @Schema(description = "UUID of the home port (harbour)", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+    @Schema(description = "UUID of the home port / harbour (fetch valid IDs from GET /api/v1/harbours)", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
     private UUID homePort;
 
     @Schema(description = "Operational status of the vessel", example = "ACTIVE")

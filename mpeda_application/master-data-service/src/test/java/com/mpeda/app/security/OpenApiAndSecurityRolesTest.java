@@ -1,15 +1,20 @@
 package com.mpeda.app.security;
 
 import com.mpeda.app.config.OpenApiConfig;
+import com.mpeda.app.dto.request.VesselRequest;
+import com.mpeda.app.dto.request.VesselUpdateRequest;
 import com.mpeda.app.enums.MobileRole;
 import com.mpeda.app.enums.StakeholderType;
 import com.mpeda.app.enums.UserStatus;
 import com.mpeda.app.enums.WebRole;
+import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.Schema;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -100,5 +105,24 @@ class OpenApiAndSecurityRolesTest {
         assertNotNull(localOpenApi.getServers());
         assertEquals("/", localOpenApi.getServers().get(0).getUrl());
         assertEquals("/master-data", localOpenApi.getServers().get(1).getUrl());
+    }
+
+    @Test
+    void vesselRequestsExposeFishingGearAsUuidArrayInOpenApiSchema() {
+        for (Class<?> dtoClass : List.of(VesselRequest.class, VesselUpdateRequest.class)) {
+            var resolved = ModelConverters.getInstance().readAllAsResolvedSchema(dtoClass);
+            assertNotNull(resolved.schema, dtoClass.getSimpleName() + " schema must resolve");
+            Schema<?> fishingGearSchema = (Schema<?>) resolved.schema.getProperties().get("fishingGear");
+            assertNotNull(fishingGearSchema, dtoClass.getSimpleName() + ".fishingGear schema must exist");
+            assertInstanceOf(ArraySchema.class, fishingGearSchema,
+                    dtoClass.getSimpleName() + ".fishingGear must be an OpenAPI array schema");
+            assertEquals("uuid", fishingGearSchema.getItems().getFormat());
+            assertNotNull(fishingGearSchema.getExample(),
+                    dtoClass.getSimpleName() + ".fishingGear example must not be null");
+            assertFalse(fishingGearSchema.getExample().toString().contains("Trawl net"),
+                    dtoClass.getSimpleName() + ".fishingGear example must not be 'Trawl net'");
+            assertInstanceOf(List.class, fishingGearSchema.getExample(),
+                    dtoClass.getSimpleName() + ".fishingGear example must be a JSON array, not a string");
+        }
     }
 }
