@@ -15,19 +15,19 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Request payload to add an item to an existing procurement")
+@Schema(description = "Request payload to add a catch lot line item to an existing active procurement. Fields marked with * are mandatory.")
 public class AddProcurementItemRequest {
 
     @NotNull(message = "lotId is required")
-    @Schema(description = "Catch service lot ID reference", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Catch service source lot UUID", requiredMode = Schema.RequiredMode.REQUIRED, example = "33333333-3333-3333-3333-333333333333")
     private UUID lotId;
 
     @NotNull(message = "quantity is required")
     @DecimalMin(value = "0.001", message = "quantity must be greater than 0")
-    @Schema(description = "Purchased quantity", example = "250.000", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Purchased quantity (must be >= 0.001)", requiredMode = Schema.RequiredMode.REQUIRED, example = "250.000")
     private BigDecimal quantity;
 
     @Builder.Default
-    @Schema(description = "Unit of measurement", example = "KG", defaultValue = "KG")
+    @Schema(description = "[OPTIONAL] Unit of measurement (defaults to KG if omitted)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "KG", defaultValue = "KG")
     private String unit = "KG";
 }

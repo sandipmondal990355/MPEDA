@@ -62,6 +62,8 @@
 
 package com.mpeda.app.dto;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
@@ -72,20 +74,44 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+@Schema(description = "Request payload to record one or more species catch entries for a fishing trip.")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateCatchRequest {
 
+    @Schema(
+            description = "* [REQUIRED] UUID of the fishing trip",
+            example = "11111111-1111-1111-1111-111111111111",
+            requiredMode = Schema.RequiredMode.REQUIRED
+    )
     @NotNull
     private UUID tripId;
 
+    @Schema(
+            description = "[OPTIONAL] Date of the catch in ISO-8601 format (YYYY-MM-DD)",
+            example = "2026-04-15",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED
+    )
     private LocalDate catchDate;
 
     /** Offline idempotency key for the whole request (optional). */
+    @Schema(
+            description = "[CONDITIONAL] Client-generated idempotency key (max 60 chars). Ignored on POST /api/v1/catches; * [REQUIRED] for every record inside POST /api/v1/catches/offline-sync.",
+            example = "TXN-TAB01-20260415-001",
+            maxLength = 60,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED
+    )
     @Size(max = 60)
     private String clientTransactionId;
 
+    @ArraySchema(
+            arraySchema = @Schema(
+                    description = "* [REQUIRED] List of species catch items (1 to 50 items; each speciesId + haulId combination must be unique within the request)",
+                    requiredMode = Schema.RequiredMode.REQUIRED
+            ),
+            schema = @Schema(implementation = CatchItemRequest.class)
+    )
     @NotEmpty
     @Size(max = 50)
     private List<@Valid CatchItemRequest> items;

@@ -39,6 +39,9 @@ springdoc:
     tryItOutEnabled: true
     filter: true
 
+openapi:
+  server-url: ${OPENAPI_SERVER_URL:/logistics}
+
 logging:
   level:
     root: INFO

@@ -50,8 +50,9 @@ public class AuthController {
     private final UserService userService;
 
     @Operation(
-        summary = "Get active languages for dropdown", 
-        description = "Fetch list of all supported active languages for user selection during registration"
+        summary = "Get active languages for dropdown [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Fetch list of all supported active languages for user selection during registration."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Languages fetched successfully")
@@ -64,8 +65,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Get all mobile roles for dropdown", 
-        description = "Fetch public list of all active mobile application roles (SUPER_ADMIN, ADMIN, VESSEL_OPERATOR, CAPTAIN, AGENT, EXPORTER, PROCESSING_UNIT) for selection during registration and onboarding."
+        summary = "Get all mobile roles for dropdown [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Fetch public list of all active mobile application roles (VESSEL_OPERATOR, CAPTAIN, AGENT, PROCESSING_UNIT, EXPORTER) for selection during registration and onboarding."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Mobile roles fetched successfully")
@@ -78,8 +80,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Register new user", 
-        description = "Register a new stakeholder user. Returns user ID and a temporary 1-hour registration token to authenticate KYC document upload and vessel registration. Fields marked with * are mandatory. Registration number is mandatory for VESSEL_OPERATOR. Home port is mandatory for AGENT."
+        summary = "Register new user [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Register a new stakeholder user. Returns user ID and a temporary 1-hour registration token to authenticate KYC document upload and vessel registration. Fields marked with * are mandatory. Registration number is mandatory for VESSEL_OPERATOR. Home port is mandatory for AGENT."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Registration payload (* indicates mandatory fields)",
@@ -120,8 +123,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Set initial MPIN after registration",
-        description = "One-time initial MPIN configuration for a newly registered user using the User ID (UUID) returned from registration. This endpoint cannot be used if an MPIN is already set (use reset password/MPIN instead)."
+        summary = "Set initial MPIN after registration [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "One-time initial MPIN configuration for a newly registered user using the User ID (UUID) returned from registration. This endpoint cannot be used if an MPIN is already set (use reset password/MPIN instead)."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Initial MPIN payload",
@@ -155,8 +159,10 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Mobile App Login (4-digit MPIN)", 
+        summary = "Mobile App Login (4-digit MPIN) [Public]",
         description = """
+            **Access:** Public (no authentication required)
+
             Authenticates mobile application users (Vessel Operators, Captains, Agents, Exporters, Processing Units, Administrators, and Super Administrators) using registered Mobile Number or Email along with their 4-digit numeric MPIN.
             
             Returns Access Token, Refresh Token, and User Details upon success.
@@ -195,8 +201,26 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Refresh access token", 
-        description = "Issue a new Access Token and Refresh Token using a valid existing Refresh Token"
+        summary = "Refresh access token [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Issue a new Access Token and Refresh Token using a valid existing Refresh Token."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Refresh token payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RefreshTokenRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Refresh Access Token",
+                summary = "Refresh mobile access token using refresh token",
+                value = """
+                {
+                  "refreshToken": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiI5ODc2NTQzMjEwIn0.signature"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Token refreshed successfully"),
@@ -210,8 +234,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Reset MPIN with Session Verification Token",
-        description = "Verifies the session verification token (obtained from mobile OTP verification) and updates user 4-digit numeric MPIN for Mobile App."
+        summary = "Reset MPIN with Session Verification Token [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Verifies the session verification token (obtained from mobile OTP verification) and updates user 4-digit numeric MPIN for Mobile App."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Payload to reset MPIN",
@@ -245,8 +270,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Get current authenticated user profile",
-        description = "Fetches the full profile details of the currently authenticated user based on the JWT Access Token in the Authorization header. Returns UserResponseDto. Sensitive credentials (MPIN and Password) are strictly excluded from the response."
+        summary = "Get current authenticated user profile [🔒 Authenticated]",
+        description = "**Access:** Authenticated (any valid JWT Bearer token)\n\n" +
+                      "Fetches the full profile details of the currently authenticated user based on the JWT Access Token in the Authorization header. Returns UserResponseDto. Sensitive credentials (MPIN and Password) are strictly excluded from the response."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "User profile fetched successfully"),
@@ -265,8 +291,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Update current authenticated user profile",
-        description = "Allows an authenticated user to update their personal profile information (firstName, middleName, lastName, address) based on their JWT Access Token in the Authorization header. Returns updated UserResponseDto."
+        summary = "Update current authenticated user profile [🔒 Authenticated]",
+        description = "**Access:** Authenticated (any valid JWT Bearer token)\n\n" +
+                      "Allows an authenticated user to update their personal profile information (firstName, middleName, lastName, address) based on their JWT Access Token in the Authorization header. Returns updated UserResponseDto."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Profile update payload with editable fields (* indicates mandatory fields)",
@@ -307,8 +334,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Register Vessel Captain (Vessel Operator only)",
-        description = "Allows an authenticated Vessel Operator to register a Captain under their fleet. Sets default MPIN (1234) and mobileVerified to false. On Captain's first login, an OTP is dispatched to reset their MPIN."
+        summary = "Register Vessel Captain [🔒 VESSEL_OPERATOR]",
+        description = "**Required Roles:** VESSEL_OPERATOR\n\n" +
+                      "Allows an authenticated Vessel Operator to register a Captain under their fleet. Sets default MPIN (1234) and mobileVerified to false. On Captain's first login, an OTP is dispatched to reset their MPIN."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Captain registration payload",
@@ -352,8 +380,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Get list of Captains under Vessel Owner (Vessel Operator only)",
-        description = "Fetches all Captains registered under the currently authenticated Vessel Operator (role: VESSEL_OPERATOR)."
+        summary = "Get list of Captains under Vessel Owner [🔒 VESSEL_OPERATOR]",
+        description = "**Required Roles:** VESSEL_OPERATOR\n\n" +
+                      "Fetches all Captains registered under the currently authenticated Vessel Operator (role: VESSEL_OPERATOR)."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Captains fetched successfully"),
@@ -372,8 +401,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Edit Captain details (Vessel Operator only)",
-        description = "Allows an authenticated Vessel Operator (role: VESSEL_OPERATOR) to edit details of a Captain belonging to their fleet."
+        summary = "Edit Captain details [🔒 VESSEL_OPERATOR]",
+        description = "**Required Roles:** VESSEL_OPERATOR\n\n" +
+                      "Allows an authenticated Vessel Operator (role: VESSEL_OPERATOR) to edit details of a Captain belonging to their fleet."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Updated Captain details payload (* indicates mandatory fields)",
@@ -422,8 +452,9 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Delete Captain (Vessel Operator only)",
-        description = "Allows an authenticated Vessel Operator (role: VESSEL_OPERATOR) to delete a Captain belonging to their fleet. Archives the Captain's details in deleted_users, marks the vessel_owner_captains mapping as is_deleted=true, and deletes the Captain from users."
+        summary = "Delete Captain [🔒 VESSEL_OPERATOR]",
+        description = "**Required Roles:** VESSEL_OPERATOR\n\n" +
+                      "Allows an authenticated Vessel Operator (role: VESSEL_OPERATOR) to delete a Captain belonging to their fleet. Archives the Captain's details in deleted_users, marks the vessel_owner_captains mapping as is_deleted=true, and deletes the Captain from users."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Captain deleted successfully"),

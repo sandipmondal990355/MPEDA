@@ -1,5 +1,6 @@
 package com.mpeda.app.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -12,13 +13,25 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "Paginated response container with page metadata and items")
 public class PagedResponse<T> {
 
+    @Schema(description = "List of records on the current page")
     private List<T> content;
+
+    @Schema(description = "Zero-based current page index", example = "0")
     private int pageNumber;
+
+    @Schema(description = "Requested page size", example = "20")
     private int pageSize;
+
+    @Schema(description = "Total number of matching records across all pages", example = "42")
     private long totalElements;
+
+    @Schema(description = "Total number of available pages", example = "3")
     private int totalPages;
+
+    @Schema(description = "True if this is the final page of results", example = "false")
     private boolean isLast;
 
     public static <T> PagedResponse<T> fromPage(Page<T> page) {

@@ -38,6 +38,9 @@ springdoc:
     operationsSorter: alpha
     tagsSorter: alpha
 
+openapi:
+  server-url: ${OPENAPI_SERVER_URL:/}
+
 logging:
   level:
     root: INFO

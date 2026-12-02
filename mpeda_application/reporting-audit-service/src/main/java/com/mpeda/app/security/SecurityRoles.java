@@ -30,4 +30,10 @@ public final class SecurityRoles {
     public static final String HAS_PLANT_WRITE = "hasAnyRole('MPEDA_OFFICER', 'PROCESSING_UNIT')";
     public static final String HAS_EXPORTER_WRITE = "hasAnyRole('MPEDA_OFFICER', 'EXPORTER')";
     public static final String HAS_ANY_STAKEHOLDER = "hasAnyRole('MPEDA_OFFICER', 'VESSEL_OPERATOR', 'AGENT', 'EXPORTER', 'PROCESSING_UNIT')";
+
+    // Swagger / OpenAPI role description snippets (keep @Operation docs aligned with @PreAuthorize)
+    public static final String SWAGGER_ANY_STAKEHOLDER =
+            "**Required Roles:** MPEDA_OFFICER, VESSEL_OPERATOR, AGENT, EXPORTER, or PROCESSING_UNIT\n\n";
+    public static final String SWAGGER_MPEDA_OFFICER =
+            "**Required Roles:** MPEDA_OFFICER\n\n";
 }

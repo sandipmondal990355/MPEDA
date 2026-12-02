@@ -12,11 +12,12 @@ import com.mpeda.app.enums.ResourceType;
 import com.mpeda.app.service.interfaces.DocumentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/documents")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "BearerAuth")
 @Tag(name = "Document Management", description = "Enterprise APIs for uploading, versioning, viewing, streaming, and soft-deleting documents backed by AWS S3")
 public class DocumentController {
 
@@ -45,25 +47,27 @@ public class DocumentController {
         private final ObjectMapper objectMapper = new ObjectMapper();
 
         @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-        @Operation(summary = "Upload a single document", description = "Uploads a single file to AWS S3 with AES-256 encryption, stores metadata in the database, and initializes version 1 in history.")
+        @Operation(summary = "Upload a single document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`VESSEL_OPERATOR`, `AGENT`, `EXPORTER`, `PROCESSING_UNIT`, `CAPTAIN`, `MPEDA_OFFICER`, `OPERATOR`, `ADMIN`, `SUPER_ADMIN`)\n\nUploads a single file to AWS S3 with AES-256 encryption, stores metadata in the database, and initializes version 1 in history. Uploader identity is extracted from the authenticated JWT token.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "201", description = "Document uploaded successfully", content = @Content(mediaType = "application/json", schema = @Schema(implementation = DocumentResponseDto.class))),
-                        @ApiResponse(responseCode = "400", description = "Invalid request or file is empty"),
-                        @ApiResponse(responseCode = "413", description = "File size exceeds the allowed limit"),
+                        @ApiResponse(responseCode = "201", description = "Document uploaded successfully (wrapped in ApiResponse<DocumentResponseDto>)"),
+                        @ApiResponse(responseCode = "400", description = "Invalid request, missing required metadata, or file is empty"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "413", description = "Payload Too Large: File size exceeds the configured maximum limit"),
+                        @ApiResponse(responseCode = "415", description = "Unsupported Media Type: Request must use multipart/form-data"),
                         @ApiResponse(responseCode = "500", description = "Internal server error / S3 storage failure")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<DocumentResponseDto>> uploadDocument(
-                        @Parameter(description = "File to upload", required = true) @RequestPart("file") MultipartFile file,
+                        @Parameter(description = "* [REQUIRED] File to upload", required = true) @RequestPart("file") MultipartFile file,
 
-                        @Parameter(description = "Calling resource/module type", required = true, example = "VESSEL_SERVICE") @RequestParam("resourceType") ResourceType resourceType,
+                        @Parameter(description = "* [REQUIRED] Calling resource/module type (Allowed: IDENTITY_SERVICE, VESSEL_SERVICE, CATCH_SERVICE, LOGISTICS_SERVICE, MASTER_DATA_SERVICE)", required = true, example = "VESSEL_SERVICE") @RequestParam("resourceType") ResourceType resourceType,
 
-                        @Parameter(description = "Unique identifier of the resource (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @RequestParam("resourceId") String resourceId,
+                        @Parameter(description = "* [REQUIRED] Unique identifier of the resource (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @RequestParam("resourceId") String resourceId,
 
-                        @Parameter(description = "Category of document", required = true, example = "REGISTRATION_CERTIFICATE") @RequestParam("documentCategory") DocumentCategory documentCategory,
+                        @Parameter(description = "* [REQUIRED] Category of document (Allowed: IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO)", required = true, example = "REGISTRATION_CERTIFICATE") @RequestParam("documentCategory") DocumentCategory documentCategory,
 
-                        @Parameter(description = "Optional document identification number (e.g. Aadhaar, PAN, Registration number). Saved encrypted in database.", example = "1234-5678-9012") @RequestParam(value = "documentNumber", required = false) String documentNumber,
+                        @Parameter(description = "[OPTIONAL] Document identification number (e.g. Aadhaar, PAN, Registration number). Saved encrypted in database.", example = "1234-5678-9012") @RequestParam(value = "documentNumber", required = false) String documentNumber,
 
-                        @Parameter(description = "Optional remarks or upload notes", example = "Initial registration certificate") @RequestParam(value = "remarks", required = false) String remarks) {
+                        @Parameter(description = "[OPTIONAL] Remarks or upload notes", example = "Initial registration certificate") @RequestParam(value = "remarks", required = false) String remarks) {
 
                 DocumentUploadRequestDto requestDto = DocumentUploadRequestDto.builder()
                                 .resourceType(resourceType)
@@ -80,16 +84,18 @@ public class DocumentController {
         }
 
         @PostMapping(value = "/upload-multiple", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-        @Operation(summary = "Upload multiple documents with individual metadata payloads", description = "Accepts a list of files along with a matching JSON array of metadata payloads (one per file). Encrypts document numbers, uploads files to AWS S3 under their respective resource folders, and saves each document in DB. Automatically rolls back already-uploaded S3 files if any error occurs.")
+        @Operation(summary = "Upload multiple documents with individual metadata payloads [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`VESSEL_OPERATOR`, `AGENT`, `EXPORTER`, `PROCESSING_UNIT`, `CAPTAIN`, `MPEDA_OFFICER`, `OPERATOR`, `ADMIN`, `SUPER_ADMIN`)\n\nAccepts a list of files along with a matching JSON array of `DocumentItemUploadDto` metadata payloads (one per file, matched by index). Encrypts document numbers, uploads files to AWS S3 under their respective resource folders, and saves each document in DB. Automatically rolls back already-uploaded S3 files if any error occurs.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "201", description = "All documents uploaded successfully", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = DocumentResponseDto.class)))),
-                        @ApiResponse(responseCode = "400", description = "File list is null/empty or metadata mismatch"),
-                        @ApiResponse(responseCode = "500", description = "Failed to upload one or more files")
+                        @ApiResponse(responseCode = "201", description = "All documents uploaded successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
+                        @ApiResponse(responseCode = "400", description = "File list/metadata is null/empty, count mismatch, or invalid metadata JSON"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "413", description = "Payload Too Large: One or more files exceed the configured maximum limit"),
+                        @ApiResponse(responseCode = "500", description = "Failed to upload one or more files (S3 rollback triggered)")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> uploadMultipleDocuments(
-                        @Parameter(description = "List of files to upload", required = true) @RequestPart("files") List<MultipartFile> files,
+                        @Parameter(description = "* [REQUIRED] List of files to upload (must match metadata JSON array length and order)", required = true) @RequestPart("files") List<MultipartFile> files,
 
-                        @Parameter(description = "JSON array of metadata payloads matching each file in the same order. Example: [{\"resourceType\":\"USER_SERVICE\",\"resourceId\":\"USR_1001\",\"documentCategory\":\"IDENTITY_DOCUMENTS\",\"documentNumber\":\"1234-5678-9012\",\"remarks\":\"Owner Aadhaar\"},{\"resourceType\":\"VESSEL_SERVICE\",\"resourceId\":\"VES_2002\",\"documentCategory\":\"REGISTRATION_CERTIFICATE\",\"documentNumber\":\"RC-998877\"}]", required = true) @RequestPart("metadata") String metadataJson) {
+                        @Parameter(description = "* [REQUIRED] JSON array of DocumentItemUploadDto metadata payloads matching each file in the same order. Allowed resourceType: IDENTITY_SERVICE, VESSEL_SERVICE, CATCH_SERVICE, LOGISTICS_SERVICE, MASTER_DATA_SERVICE. Allowed documentCategory: IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO.", required = true, example = "[{\"resourceType\":\"IDENTITY_SERVICE\",\"resourceId\":\"USR_1001\",\"documentCategory\":\"IDENTITY_DOCUMENTS\",\"documentNumber\":\"1234-5678-9012\",\"remarks\":\"Owner Aadhaar\"},{\"resourceType\":\"VESSEL_SERVICE\",\"resourceId\":\"VES_2002\",\"documentCategory\":\"REGISTRATION_CERTIFICATE\",\"documentNumber\":\"RC-998877\"}]") @RequestPart("metadata") String metadataJson) {
 
                 List<DocumentItemUploadDto> metadataList;
                 try {
@@ -111,21 +117,24 @@ public class DocumentController {
         }
 
         @PostMapping(value = "/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-        @Operation(summary = "Upload a new version for an existing document", description = "Increments the version counter (e.g. 1 -> 2), saves the old version in audit history, and updates the main document pointer. Uploader identity is extracted securely from the JWT token.")
+        @Operation(summary = "Upload a new version for an existing document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nIncrements the version counter (e.g. 1 -> 2), saves the old version in audit history, and updates the main document pointer. Uploader identity is extracted securely from the JWT token.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "New version uploaded successfully", content = @Content(mediaType = "application/json", schema = @Schema(implementation = DocumentResponseDto.class))),
-                        @ApiResponse(responseCode = "404", description = "Active document not found with given ID"),
+                        @ApiResponse(responseCode = "200", description = "New version uploaded successfully (wrapped in ApiResponse<DocumentResponseDto>)"),
                         @ApiResponse(responseCode = "400", description = "File is empty or invalid"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Document was uploaded by another user"),
+                        @ApiResponse(responseCode = "404", description = "Active document not found with given ID"),
+                        @ApiResponse(responseCode = "413", description = "Payload Too Large: File size exceeds the configured maximum limit"),
                         @ApiResponse(responseCode = "500", description = "Storage failure during version update")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<DocumentResponseDto>> updateDocumentVersion(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id,
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id,
 
-                        @Parameter(description = "New file version", required = true) @RequestPart("file") MultipartFile file,
+                        @Parameter(description = "* [REQUIRED] New file version", required = true) @RequestPart("file") MultipartFile file,
 
-                        @Parameter(description = "Reason or remarks for update", example = "Annual renewal for 2026") @RequestParam(value = "remarks", required = false) String remarks,
+                        @Parameter(description = "[OPTIONAL] Reason or remarks for update", example = "Annual renewal for 2026") @RequestParam(value = "remarks", required = false) String remarks,
 
-                        @Parameter(description = "Optional updated document number (e.g. Aadhaar/PAN). If omitted, existing document number is retained.", example = "1234-5678-9012") @RequestParam(value = "documentNumber", required = false) String documentNumber) {
+                        @Parameter(description = "[OPTIONAL] Updated document number (e.g. Aadhaar/PAN). If omitted, existing document number is retained.", example = "1234-5678-9012") @RequestParam(value = "documentNumber", required = false) String documentNumber) {
 
                 DocumentResponseDto response = documentService.updateDocumentVersion(id, file, remarks, documentNumber,
                                 getAuthenticatedUser());
@@ -134,14 +143,15 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}")
-        @Operation(summary = "Get document metadata by ID", description = "Retrieves metadata along with freshly generated AWS S3 pre-signed URLs for inline viewing and attachment downloading. Access is restricted to the user who uploaded the document.")
+        @Operation(summary = "Get document metadata by ID [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nRetrieves metadata along with freshly generated AWS S3 pre-signed URLs for inline viewing and attachment downloading.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Document fetched successfully", content = @Content(mediaType = "application/json", schema = @Schema(implementation = DocumentResponseDto.class))),
-                        @ApiResponse(responseCode = "403", description = "Access denied: document was uploaded by another user"),
+                        @ApiResponse(responseCode = "200", description = "Document fetched successfully (wrapped in ApiResponse<DocumentResponseDto>)"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Document was uploaded by another user"),
                         @ApiResponse(responseCode = "404", description = "Active document not found")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<DocumentResponseDto>> getDocumentById(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id) {
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
                 DocumentResponseDto response = documentService.getDocumentById(id, getAuthenticatedUser());
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse.success("Document fetched successfully",
@@ -149,14 +159,16 @@ public class DocumentController {
         }
 
         @GetMapping("/resource/{resourceType}/{resourceId}")
-        @Operation(summary = "Get all documents for a specific resource uploaded by caller", description = "Fetches all active documents linked to a resource uploaded by the authenticated user.")
+        @Operation(summary = "Get all documents for a specific resource uploaded by caller [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped to caller's uploads)\n\nFetches all active documents linked to a resource uploaded by the authenticated user.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Documents fetched successfully", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = DocumentResponseDto.class))))
+                        @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
+                        @ApiResponse(responseCode = "400", description = "Bad Request: Invalid resourceType enum value"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResource(
-                        @Parameter(description = "Resource module type", required = true, example = "VESSEL_SERVICE") @PathVariable("resourceType") ResourceType resourceType,
+                        @Parameter(description = "* [REQUIRED] Resource module type (Allowed: IDENTITY_SERVICE, VESSEL_SERVICE, CATCH_SERVICE, LOGISTICS_SERVICE, MASTER_DATA_SERVICE)", required = true, example = "VESSEL_SERVICE") @PathVariable("resourceType") ResourceType resourceType,
 
-                        @Parameter(description = "Resource ID", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
+                        @Parameter(description = "* [REQUIRED] Resource ID (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
 
                 List<DocumentResponseDto> response = documentService.getDocumentsByResource(resourceType, resourceId,
                                 getAuthenticatedUser());
@@ -165,11 +177,43 @@ public class DocumentController {
         }
 
         @PostMapping({ "/resource/filter" })
-        @Operation(summary = "Get all documents for a specific resource uploaded by caller with optional category filter", description = "Fetches active documents linked to a resource uploaded by the authenticated user via JSON payload. 'resourceType' and 'resourceId' are mandatory; 'documentCategory' is optional. If category is omitted, returns all documents owned by the caller for this resource. If the caller has role CAPTAIN, signature documents are fetched based on resourceId.")
+        @Operation(summary = "Get all documents for a specific resource with optional category filter [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (regular users are owner-scoped; `CAPTAIN` retrieves `OWNER_SIGNATURE` documents for the requested `resourceId`)\n\nFetches active documents linked to a resource via JSON payload. `resourceType` and `resourceId` are mandatory; `documentCategory` is optional. If category is omitted, returns all documents owned by the caller for this resource. **Role Behavior:** Regular authenticated stakeholders receive only their own uploaded documents; if caller holds role `CAPTAIN`, `OWNER_SIGNATURE` documents for the specified `resourceId` are returned.")
+        @io.swagger.v3.oas.annotations.parameters.RequestBody(
+                        description = "Filter payload (* indicates mandatory fields: resourceType, resourceId)",
+                        required = true,
+                        content = @Content(
+                                        mediaType = "application/json",
+                                        schema = @Schema(implementation = DocumentFilterRequestDto.class),
+                                        examples = {
+                                                        @ExampleObject(
+                                                                        name = "Filter by Resource and Category",
+                                                                        summary = "Fetch documents matching resourceType, resourceId, and documentCategory",
+                                                                        value = """
+                                                                                        {
+                                                                                          "resourceType": "VESSEL_SERVICE",
+                                                                                          "resourceId": "VES_1001",
+                                                                                          "documentCategory": "REGISTRATION_CERTIFICATE"
+                                                                                        }
+                                                                                        """
+                                                        ),
+                                                        @ExampleObject(
+                                                                        name = "Filter All Categories for Resource",
+                                                                        summary = "Fetch all caller-owned active documents for a resource",
+                                                                        value = """
+                                                                                        {
+                                                                                          "resourceType": "VESSEL_SERVICE",
+                                                                                          "resourceId": "VES_1001"
+                                                                                        }
+                                                                                        """
+                                                        )
+                                        }
+                        )
+        )
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Documents fetched successfully", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = DocumentResponseDto.class)))),
-                        @ApiResponse(responseCode = "400", description = "Validation failed: missing resourceType or resourceId"),
-                        @ApiResponse(responseCode = "401", description = "Unauthorized: Authentication required")
+                        @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
+                        @ApiResponse(responseCode = "400", description = "Validation failed: missing or invalid resourceType or resourceId"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Authentication required"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Authentication required to access documents")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResourceFilter(
                         @Valid @RequestBody DocumentFilterRequestDto filterDto) {
@@ -181,14 +225,15 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}/versions")
-        @Operation(summary = "Get version history / audit trail for a document", description = "Returns complete audit trail of all historical versions uploaded for this document. Restricted to the document owner.")
+        @Operation(summary = "Get version history / audit trail for a document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nReturns complete audit trail of all historical versions uploaded for this document.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Version history fetched successfully", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = DocumentVersionResponseDto.class)))),
-                        @ApiResponse(responseCode = "403", description = "Access denied: document was uploaded by another user"),
+                        @ApiResponse(responseCode = "200", description = "Version history fetched successfully (wrapped in ApiResponse<List<DocumentVersionResponseDto>>)"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Document was uploaded by another user"),
                         @ApiResponse(responseCode = "404", description = "Document not found")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentVersionResponseDto>>> getDocumentVersions(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id) {
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
                 List<DocumentVersionResponseDto> response = documentService.getDocumentVersions(id,
                                 getAuthenticatedUser());
@@ -197,14 +242,15 @@ public class DocumentController {
         }
 
         @DeleteMapping("/{id}")
-        @Operation(summary = "Soft delete a document", description = "Marks the document status as DELETED. Restricted to the user who uploaded the document.")
+        @Operation(summary = "Soft delete a document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nMarks the document status as DELETED.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Document deleted successfully"),
-                        @ApiResponse(responseCode = "403", description = "Access denied: document was uploaded by another user"),
+                        @ApiResponse(responseCode = "200", description = "Document deleted successfully (wrapped in ApiResponse<Void>)"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Document was uploaded by another user"),
                         @ApiResponse(responseCode = "404", description = "Active document not found")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<Void>> deleteDocument(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id) {
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
                 documentService.deleteDocument(id, getAuthenticatedUser());
                 return ResponseEntity
@@ -213,15 +259,16 @@ public class DocumentController {
 
         @DeleteMapping("/{id}/permanent")
         @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('MPEDA_OFFICER', 'ADMIN')")
-        @Operation(summary = "Permanently hard delete document and all versions (Officer/Admin only)", description = "Permanently purges the document, all historical versions, their physical files from AWS S3, and records from the database. Requires MPEDA_OFFICER role.")
+        @Operation(summary = "Permanently hard delete document and all versions [🔒 MPEDA_OFFICER, ADMIN]", description = "**Required Roles:** MPEDA_OFFICER or ADMIN\n\nPermanently purges the document, all historical versions, their physical files from AWS S3, and records from the database.")
         @ApiResponses({
-                        @ApiResponse(responseCode = "200", description = "Document and all its versions permanently deleted successfully"),
-                        @ApiResponse(responseCode = "403", description = "Access denied: Requires MPEDA_OFFICER role"),
+                        @ApiResponse(responseCode = "200", description = "Document and all its versions permanently deleted successfully (wrapped in ApiResponse<Void>)"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Requires MPEDA_OFFICER or ADMIN role"),
                         @ApiResponse(responseCode = "404", description = "Document not found with given ID"),
                         @ApiResponse(responseCode = "500", description = "Failure during permanent deletion from S3 or database")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<Void>> hardDeleteDocument(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id) {
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
                 documentService.hardDeleteDocument(id);
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
@@ -229,16 +276,17 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}/download")
-        @Operation(summary = "Stream raw document file bytes directly", description = "Directly streams the raw file bytes from S3. Access restricted to the document owner.")
+        @Operation(summary = "Stream raw document file bytes directly [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nDirectly streams the raw file bytes from S3.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "File binary stream", content = @Content(mediaType = "application/octet-stream")),
-                        @ApiResponse(responseCode = "403", description = "Access denied: document was uploaded by another user"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Document was uploaded by another user"),
                         @ApiResponse(responseCode = "404", description = "Document or version not found")
         })
         public ResponseEntity<InputStreamResource> downloadDocumentStream(
-                        @Parameter(description = "Document UUID", required = true) @PathVariable("id") UUID id,
+                        @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id,
 
-                        @Parameter(description = "Optional version number. If omitted, streams the latest version.", example = "1") @RequestParam(value = "version", required = false) Integer versionNumber) {
+                        @Parameter(description = "[OPTIONAL] Version number. If omitted, streams the latest version.", example = "1") @RequestParam(value = "version", required = false) Integer versionNumber) {
 
                 ResponseInputStream<GetObjectResponse> s3Stream = documentService.downloadDocumentStream(id,
                                 versionNumber, getAuthenticatedUser());
@@ -281,9 +329,15 @@ public class DocumentController {
 
         @GetMapping("/resource/{resourceId}")
         @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'CAPTAIN')")
-        @Operation(summary = "Get all documents for a resourceId, any resource type (Admin/Super Admin/Captain only)", description = "Retrieves all active documents whose resourceId matches, across all resource types and users. If caller is CAPTAIN, signature documents are returned.")
+        @Operation(summary = "Get all documents for a resourceId across any resource type [🔒 SUPER_ADMIN, ADMIN, CAPTAIN]", description = "**Required Roles:** SUPER_ADMIN, ADMIN, or CAPTAIN\n\nRetrieves active documents whose `resourceId` matches, across all resource types and users. **Role Behavior:** `SUPER_ADMIN` and `ADMIN` receive all active documents for the `resourceId`; `CAPTAIN` receives only `OWNER_SIGNATURE` active documents for the `resourceId`.")
+        @ApiResponses({
+                        @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
+                        @ApiResponse(responseCode = "400", description = "Invalid or empty resourceId"),
+                        @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
+                        @ApiResponse(responseCode = "403", description = "Access denied: Requires SUPER_ADMIN, ADMIN, or CAPTAIN role")
+        })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResourceId(
-                        @Parameter(description = "Resource ID (e.g. vessel UUID)", required = true) @PathVariable("resourceId") String resourceId) {
+                        @Parameter(description = "* [REQUIRED] Resource ID (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
 
                 List<DocumentResponseDto> response;
                 if (isCaptain()) {

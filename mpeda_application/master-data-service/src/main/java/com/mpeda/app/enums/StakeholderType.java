@@ -1,5 +1,7 @@
 package com.mpeda.app.enums;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.Locale;
 import java.util.Optional;
 
@@ -7,6 +9,7 @@ import java.util.Optional;
  * Unified stakeholder and portal roles for Role-Based Access Control (RBAC)
  * in the MPEDA traceability platform, covering both {@link MobileRole} and {@link WebRole}.
  */
+@Schema(description = "Unified stakeholder and portal RBAC role covering both MobileRole and WebRole")
 public enum StakeholderType {
     SUPER_ADMIN,
     ADMIN,

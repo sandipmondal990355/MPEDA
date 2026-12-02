@@ -14,27 +14,27 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Quantity balance details for a source lot")
+@Schema(description = "Live quantity balance breakdown for a source catch lot")
 public class QuantityBalanceResponse {
 
-    @Schema(description = "Balance ID")
+    @Schema(description = "Quantity balance record UUID", example = "99999999-9999-9999-9999-999999999999")
     private UUID id;
 
-    @Schema(description = "Source lot reference ID")
+    @Schema(description = "Source catch lot UUID", example = "33333333-3333-3333-3333-333333333333")
     private UUID sourceLotId;
 
-    @Schema(description = "Total original quantity")
+    @Schema(description = "Total initialized quantity for the lot", example = "1000.000")
     private BigDecimal totalQuantity;
 
-    @Schema(description = "Currently reserved quantity")
+    @Schema(description = "Currently reserved quantity pending confirmation", example = "100.000")
     private BigDecimal reservedQuantity;
 
-    @Schema(description = "Confirmed allocated quantity")
+    @Schema(description = "Confirmed allocated quantity", example = "250.000")
     private BigDecimal allocatedQuantity;
 
-    @Schema(description = "Currently available unreserved quantity")
+    @Schema(description = "Currently available unreserved quantity", example = "650.000")
     private BigDecimal availableQuantity;
 
-    @Schema(description = "Last update timestamp")
+    @Schema(description = "Last balance update timestamp", example = "2026-06-15T10:30:00Z")
     private OffsetDateTime updatedAt;
 }

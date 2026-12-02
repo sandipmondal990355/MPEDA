@@ -70,8 +70,26 @@ public class EmailOtpController {
     private final EmailOtpService emailOtpService;
 
     @Operation(
-            summary = "Send OTP to Email",
-            description = "Dispatches a secure 6-digit OTP to the provided email address. Strictly accepts valid email format only."
+            summary = "Send OTP to Email [Public]",
+            description = "**Access:** Public (no authentication required)\n\n" +
+                          "Dispatches a secure 6-digit OTP to the provided email address. Strictly accepts valid email format only."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            description = "Email address payload to dispatch OTP",
+            required = true,
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = EmailOtpRequestDto.class),
+                    examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                            name = "Send Email OTP",
+                            summary = "Request OTP to email address",
+                            value = """
+                            {
+                              "email": "user@example.com"
+                            }
+                            """
+                    )
+            )
     )
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OTP sent successfully to email"),
@@ -85,7 +103,29 @@ public class EmailOtpController {
         return ResponseEntity.ok(ApiResponse.success("OTP sent successfully"));
     }
 
-    @Operation(summary = "Verify Email OTP", description = "Verifies the email OTP and returns a session verification token (valid 30 minutes)")
+    @Operation(
+            summary = "Verify Email OTP [Public]",
+            description = "**Access:** Public (no authentication required)\n\n" +
+                          "Verifies the email OTP and returns a session verification token (valid 30 minutes)."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            description = "Email OTP verification payload",
+            required = true,
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = EmailOtpVerifyRequestDto.class),
+                    examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                            name = "Verify Email OTP",
+                            summary = "Verify 6-digit email OTP",
+                            value = """
+                            {
+                              "email": "user@example.com",
+                              "otp": "123456"
+                            }
+                            """
+                    )
+            )
+    )
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OTP verified successfully, session token issued"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid / expired OTP or maximum attempts exceeded")
@@ -97,7 +137,28 @@ public class EmailOtpController {
         return ResponseEntity.ok(ApiResponse.success("OTP verified successfully", responseDto));
     }
 
-    @Operation(summary = "Resend Email OTP", description = "Generates and sends a fresh OTP to the email. Allowed only after an earlier send and after the cooldown period.")
+    @Operation(
+            summary = "Resend Email OTP [Public]",
+            description = "**Access:** Public (no authentication required)\n\n" +
+                          "Generates and sends a fresh OTP to the email. Allowed only after an earlier send and after the cooldown period."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+            description = "Email address payload to resend OTP",
+            required = true,
+            content = @io.swagger.v3.oas.annotations.media.Content(
+                    mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = EmailOtpRequestDto.class),
+                    examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                            name = "Resend Email OTP",
+                            summary = "Resend OTP to email address",
+                            value = """
+                            {
+                              "email": "user@example.com"
+                            }
+                            """
+                    )
+            )
+    )
     @ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "OTP resent successfully"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "No earlier OTP request, or resend requested before cooldown ended"),

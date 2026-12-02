@@ -62,3 +62,14 @@ msg91:
   "url.send": https://control.msg91.com/api/v5/otp
   "url.verify": https://control.msg91.com/api/v5/otp/verify
   "url.retry": https://control.msg91.com/api/v5/otp/retry
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operationsSorter: alpha
+    tagsSorter: alpha
+
+openapi:
+  server-url: ${OPENAPI_SERVER_URL:/}

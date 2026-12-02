@@ -53,8 +53,9 @@ public class WebAuthController {
     private final WebUserService webUserService;
 
     @Operation(
-        summary = "Web Portal Login (Password)",
-        description = "Authenticates internal Web staff (Super Admin, MPEDA Officer, Operator) using mobile number or email and password. Returns access and refresh tokens along with 'isWebLogin: true' flag."
+        summary = "Web Portal Login (Password) [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Authenticates internal Web staff (Super Admin, MPEDA Officer, Operator, Exporter) using mobile number or email and password. Returns access and refresh tokens along with 'isWebLogin: true' flag."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Web user login credentials",
@@ -88,8 +89,26 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Refresh Web access token",
-        description = "Issues a new Web Access Token and Refresh Token using a valid Web Refresh Token."
+        summary = "Refresh Web access token [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Issues a new Web Access Token and Refresh Token using a valid Web Refresh Token."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Web refresh token payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RefreshTokenRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Refresh Web Token",
+                summary = "Refresh Web access token using refresh token",
+                value = """
+                {
+                  "refreshToken": "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiI5ODc2NTQzMjEwIn0.signature"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Token refreshed successfully"),
@@ -103,8 +122,9 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Get current authenticated Web user profile",
-        description = "Fetches profile details of the logged-in Web user using the Web Bearer Token."
+        summary = "Get current authenticated Web user profile [🔒 Authenticated]",
+        description = "**Access:** Authenticated (any valid Web JWT Bearer token)\n\n" +
+                      "Fetches profile details of the logged-in Web user using the Web Bearer Token."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web profile fetched successfully"),
@@ -122,8 +142,31 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Update current authenticated Web user profile",
-        description = "Allows an authenticated Web user to update their personal details such as names, address, organization details, and preferred language."
+        summary = "Update current authenticated Web user profile [🔒 Authenticated]",
+        description = "**Access:** Authenticated (any valid Web JWT Bearer token)\n\n" +
+                      "Allows an authenticated Web user to update their personal details such as names, address, organization details, and preferred language."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Web user profile update payload (* indicates mandatory fields)",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = UpdateWebUserProfileRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Update Web Profile",
+                summary = "Update authenticated Web user profile",
+                value = """
+                {
+                  "firstName": "Ramesh",
+                  "middleName": "Kumar",
+                  "lastName": "Sharma",
+                  "address": "MPEDA Regional Office, Kochi, Kerala",
+                  "organizationDetails": "Capture Fisheries Division",
+                  "language": "ENGLISH"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Profile updated successfully"),
@@ -143,8 +186,9 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Create Web user (Super Admin only)",
-        description = "Allows Super Admin to create internal Web staff (SUPER_ADMIN, MPEDA_OFFICER, OPERATOR). An auto-generated temporary password is sent to the user's email. Status is automatically set to ACTIVE."
+        summary = "Create Web user [🔒 SUPER_ADMIN]",
+        description = "**Required Roles:** SUPER_ADMIN\n\n" +
+                      "Allows Super Admin to create internal Web staff (SUPER_ADMIN, MPEDA_OFFICER, OPERATOR, EXPORTER). An auto-generated temporary password is sent to the user's email. Status is automatically set to ACTIVE."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Payload to create Web user",
@@ -184,8 +228,9 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Get paginated list of Web users (Super Admin only)",
-        description = "Fetches paginated list of Web users with optional filtering by role, status, and free-text search."
+        summary = "Get paginated list of Web users [🔒 SUPER_ADMIN]",
+        description = "**Required Roles:** SUPER_ADMIN\n\n" +
+                      "Fetches paginated list of Web users with optional filtering by role, status, and free-text search."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web users fetched successfully"),
@@ -195,7 +240,7 @@ public class WebAuthController {
     @GetMapping("/users")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<Page<WebUserResponseDto>>> getWebUsers(
-            @Parameter(description = "Filter by Web role (SUPER_ADMIN, MPEDA_OFFICER, OPERATOR)")
+            @Parameter(description = "Filter by Web role (SUPER_ADMIN, MPEDA_OFFICER, OPERATOR, EXPORTER)")
             @RequestParam(required = false) WebRole role,
             @Parameter(description = "Filter by account status (ACTIVE, INACTIVE, BLOCKED)")
             @RequestParam(required = false) UserStatus status,
@@ -212,8 +257,9 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Get Web user details by ID (Super Admin only)",
-        description = "Fetches profile details of a specific Web user by their UUID."
+        summary = "Get Web user details by ID [🔒 SUPER_ADMIN]",
+        description = "**Required Roles:** SUPER_ADMIN\n\n" +
+                      "Fetches profile details of a specific Web user by their UUID."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web user details fetched successfully"),
@@ -232,8 +278,32 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Update Web user details (Super Admin only)",
-        description = "Allows Super Admin to update Web user's name, role, address, organization details, and preferred language."
+        summary = "Update Web user details [🔒 SUPER_ADMIN]",
+        description = "**Required Roles:** SUPER_ADMIN\n\n" +
+                      "Allows Super Admin to update Web user's name, role, address, organization details, and preferred language."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Web user update payload (* indicates mandatory fields)",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = UpdateWebUserAdminRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Update Web User",
+                summary = "Update Web user details and role by Super Admin",
+                value = """
+                {
+                  "firstName": "Ramesh",
+                  "middleName": "Kumar",
+                  "lastName": "Sharma",
+                  "role": "MPEDA_OFFICER",
+                  "address": "MPEDA Regional Office, Kochi, Kerala",
+                  "organizationDetails": "Capture Fisheries Division",
+                  "language": "ENGLISH"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web user updated successfully"),
@@ -254,8 +324,37 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Update Web user account status (Super Admin only)",
-        description = "Allows Super Admin to change account status (ACTIVE, INACTIVE, BLOCKED) for a Web user."
+        summary = "Update Web user account status [🔒 SUPER_ADMIN]",
+        description = "**Required Roles:** SUPER_ADMIN\n\n" +
+                      "Allows Super Admin to change account status (ACTIVE, INACTIVE, BLOCKED) for a Web user."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Web user account status update payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = UpdateWebUserStatusRequestDto.class),
+            examples = {
+                @io.swagger.v3.oas.annotations.media.ExampleObject(
+                    name = "Activate Web User",
+                    summary = "Set Web user account status to ACTIVE",
+                    value = """
+                    {
+                      "status": "ACTIVE"
+                    }
+                    """
+                ),
+                @io.swagger.v3.oas.annotations.media.ExampleObject(
+                    name = "Deactivate Web User",
+                    summary = "Set Web user account status to INACTIVE",
+                    value = """
+                    {
+                      "status": "INACTIVE"
+                    }
+                    """
+                )
+            }
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web user status updated successfully"),
@@ -276,8 +375,26 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Initiate Web Forgot Password",
-        description = "Validates registered mobile number of active Web user and dispatches an SMS OTP to begin the password reset process."
+        summary = "Initiate Web Forgot Password [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Validates registered mobile number of active Web user and dispatches an SMS OTP to begin the password reset process."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Registered mobile number payload for password reset",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ForgotPasswordRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Forgot Password",
+                summary = "Initiate Web password reset via registered mobile number",
+                value = """
+                {
+                  "mobileNumber": "9876543210"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password reset OTP sent successfully to registered mobile number"),
@@ -292,8 +409,28 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Reset Web Password with Session Verification Token",
-        description = "Verifies the session verification token (obtained from mobile OTP verification) and updates Web login password."
+        summary = "Reset Web Password with Session Verification Token [Public]",
+        description = "**Access:** Public (no authentication required)\n\n" +
+                      "Verifies the session verification token (obtained from mobile OTP verification) and updates Web login password."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Reset Web password payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ResetPasswordRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Reset Web Password",
+                summary = "Reset Web password using session verification token",
+                value = """
+                {
+                  "sessionVerificationToken": "550e8400-e29b-41d4-a716-446655440000",
+                  "newPassword": "NewPassword@123",
+                  "confirmPassword": "NewPassword@123"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Web password reset successfully"),
@@ -308,8 +445,28 @@ public class WebAuthController {
     }
 
     @Operation(
-        summary = "Change Web Password (Authenticated User)",
-        description = "Allows an authenticated Web user to change their password by validating their current password."
+        summary = "Change Web Password [🔒 Authenticated]",
+        description = "**Access:** Authenticated (any valid Web JWT Bearer token)\n\n" +
+                      "Allows an authenticated Web user to change their password by validating their current password."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Change password payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ChangePasswordRequestDto.class),
+            examples = @io.swagger.v3.oas.annotations.media.ExampleObject(
+                name = "Change Web Password",
+                summary = "Change authenticated Web user password",
+                value = """
+                {
+                  "currentPassword": "OldPassword@123",
+                  "newPassword": "NewPassword@123",
+                  "confirmPassword": "NewPassword@123"
+                }
+                """
+            )
+        )
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Password changed successfully"),

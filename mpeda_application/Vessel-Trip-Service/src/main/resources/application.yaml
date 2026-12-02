@@ -119,6 +119,9 @@ springdoc:
     operationsSorter: alpha
     tagsSorter: alpha
 
+openapi:
+  server-url: ${OPENAPI_SERVER_URL:/vessel-trip}
+
 logging:
   level:
     root: INFO

@@ -1,5 +1,8 @@
 package com.mpeda.app.config;
 
+import com.mpeda.app.entity.enums.GeneralStatus;
+import com.mpeda.app.entity.enums.HaulStatus;
+import com.mpeda.app.entity.enums.VesselStatus;
 import com.mpeda.app.enums.MobileRole;
 import com.mpeda.app.enums.StakeholderType;
 import com.mpeda.app.enums.UserStatus;
@@ -46,15 +49,18 @@ public class OpenApiConfig {
                                 "| --- | --- | --- |\n" +
                                 "| Mobile Roles | MobileRole | SUPER_ADMIN, ADMIN, VESSEL_OPERATOR, CAPTAIN, AGENT, EXPORTER, PROCESSING_UNIT |\n" +
                                 "| Web Roles | WebRole | SUPER_ADMIN, MPEDA_OFFICER, OPERATOR |\n" +
-                                "| User Statuses | UserStatus | PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE |")
+                                "| User Statuses | UserStatus | PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE |\n" +
+                                "| General Status | GeneralStatus | ACTIVE, INACTIVE |\n" +
+                                "| Haul Status | HaulStatus | OPEN, CLOSED |\n" +
+                                "| Vessel Status | VesselStatus | ACTIVE, INACTIVE, SUSPENDED, REJECT |")
                         .version("1.0.0")
                         .contact(new Contact()
-                                .name("MPEDA Seafood Traceability Tech Team")
+                                .name("MPEDA Support")
                                 .email("support@mpeda.gov.in")
                                 .url("https://mpeda.gov.in"))
                         .license(new License()
-                                .name("Government of India / MPEDA Proprietary")
-                                .url("https://mpeda.gov.in")))
+                                .name("Apache 2.0")
+                                .url("https://www.apache.org/licenses/LICENSE-2.0")))
                 .servers(buildServers())
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components()
@@ -71,7 +77,13 @@ public class OpenApiConfig {
                         .addSchemas("UserStatus", enumSchema(UserStatus.values(),
                                 "Account lifecycle statuses for users"))
                         .addSchemas("StakeholderType", enumSchema(StakeholderType.values(),
-                                "Unified RBAC role enum covering all MobileRole and WebRole values")));
+                                "Unified RBAC role enum covering all MobileRole and WebRole values"))
+                        .addSchemas("GeneralStatus", enumSchema(GeneralStatus.values(),
+                                "General operational lifecycle status for master data records (ACTIVE, INACTIVE)"))
+                        .addSchemas("HaulStatus", enumSchema(HaulStatus.values(),
+                                "Operational lifecycle status for fishing hauls (OPEN, CLOSED)"))
+                        .addSchemas("VesselStatus", enumSchema(VesselStatus.values(),
+                                "Operational and compliance status for fishing vessels (ACTIVE, INACTIVE, SUSPENDED, REJECT)")));
     }
 
     @Bean

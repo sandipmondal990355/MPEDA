@@ -13,21 +13,21 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Purchase evidence document details")
+@Schema(description = "Attached purchase evidence document details")
 public class PurchaseEvidenceResponse {
 
-    @Schema(description = "Evidence record ID")
+    @Schema(description = "Evidence record UUID", example = "88888888-8888-8888-8888-888888888888")
     private UUID id;
 
-    @Schema(description = "Procurement reference ID")
+    @Schema(description = "Parent procurement order UUID", example = "77777777-7777-7777-7777-777777777777")
     private UUID procurementId;
 
-    @Schema(description = "Document service document ID")
+    @Schema(description = "Document service document UUID", example = "44444444-4444-4444-4444-444444444444")
     private UUID documentId;
 
-    @Schema(description = "Document type")
+    @Schema(description = "Category/type of evidence document", example = "INVOICE")
     private String documentType;
 
-    @Schema(description = "Created timestamp")
+    @Schema(description = "Evidence attachment timestamp", example = "2026-06-15T10:35:00Z")
     private OffsetDateTime createdAt;
 }

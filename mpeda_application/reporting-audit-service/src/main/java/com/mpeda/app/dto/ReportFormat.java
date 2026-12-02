@@ -1,9 +1,14 @@
 package com.mpeda.app.dto;
 
 import com.mpeda.app.exception.BadRequestException;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Locale;
 
+@Schema(
+        description = "Output format for generated regulatory reports. Blank or omitted defaults to JSON. Allowed values: JSON, CSV.",
+        example = "JSON"
+)
 public enum ReportFormat {
     JSON, CSV;
 

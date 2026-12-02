@@ -110,6 +110,9 @@ springdoc:
     operationsSorter: alpha
     tagsSorter: alpha
 
+openapi:
+  server-url: ${OPENAPI_SERVER_URL:/catch}
+
 logging:
   level:
     root: INFO

@@ -14,17 +14,17 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Request payload for filtering documents by resource with an optional document category")
+@Schema(description = "Request payload for filtering active documents by resource with an optional document category. Fields marked with * are required.")
 public class DocumentFilterRequestDto {
 
     @NotNull(message = "Resource type is required")
-    @Schema(description = "Resource module type", requiredMode = Schema.RequiredMode.REQUIRED, example = "VESSEL_SERVICE")
+    @Schema(description = "* [REQUIRED] Calling resource/module type (IDENTITY_SERVICE, VESSEL_SERVICE, CATCH_SERVICE, LOGISTICS_SERVICE, MASTER_DATA_SERVICE)", requiredMode = Schema.RequiredMode.REQUIRED, example = "VESSEL_SERVICE")
     private ResourceType resourceType;
 
     @NotBlank(message = "Resource ID is required")
-    @Schema(description = "Unique resource identifier (e.g. Vessel ID, User ID)", requiredMode = Schema.RequiredMode.REQUIRED, example = "VES_1001")
+    @Schema(description = "* [REQUIRED] Unique resource identifier (e.g. Vessel ID, User ID)", requiredMode = Schema.RequiredMode.REQUIRED, example = "VES_1001")
     private String resourceId;
 
-    @Schema(description = "Optional document category (IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO). If omitted, all documents for this resource are returned.", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "REGISTRATION_CERTIFICATE")
+    @Schema(description = "[OPTIONAL] Document category filter (IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO). If omitted, all active documents for this resource are returned.", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "REGISTRATION_CERTIFICATE")
     private DocumentCategory documentCategory;
 }

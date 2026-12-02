@@ -25,19 +25,20 @@ import java.util.UUID;
 @RequestMapping("/api/v1/user-management")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "User Management & Verification", description = "Endpoints for Super Admin and Admin to manage, approve, and reject stakeholder users")
+@Tag(name = "User Management & Verification", description = "Endpoints for Super Admin and MPEDA Officer to manage, approve, and reject stakeholder users")
 public class UserManagementController {
 
     private final UserManagementService userManagementService;
 
     @Operation(
-        summary = "Get pending registration requests", 
-        description = "Fetch paginated list of stakeholders currently in PENDING state awaiting Admin verification"
+        summary = "Get pending registration requests [🔒 SUPER_ADMIN, MPEDA_OFFICER]",
+        description = "**Required Roles:** SUPER_ADMIN or MPEDA_OFFICER\n\n" +
+                      "Fetch paginated list of stakeholders currently in PENDING state awaiting Admin verification."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Pending users list fetched successfully"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only SUPER_ADMIN or ADMIN allowed")
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only SUPER_ADMIN or MPEDA_OFFICER allowed")
     })
     @GetMapping("/pending")
     public ResponseEntity<ApiResponse<Page<UserResponseDto>>> getPendingUsers(
@@ -53,13 +54,14 @@ public class UserManagementController {
     }
 
     @Operation(
-        summary = "Get users by status", 
-        description = "Fetch paginated list of stakeholders filtered by status (PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE)"
+        summary = "Get users by status [🔒 SUPER_ADMIN, MPEDA_OFFICER]",
+        description = "**Required Roles:** SUPER_ADMIN or MPEDA_OFFICER\n\n" +
+                      "Fetch paginated list of stakeholders filtered by status (PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE)."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Users list fetched successfully"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid token"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only SUPER_ADMIN or ADMIN allowed")
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only SUPER_ADMIN or MPEDA_OFFICER allowed")
     })
     @GetMapping("/status/{status}")
     public ResponseEntity<ApiResponse<Page<UserResponseDto>>> getUsersByStatus(
@@ -77,14 +79,15 @@ public class UserManagementController {
     }
 
     @Operation(
-        summary = "Get user details by ID", 
-        description = "Fetch full stakeholder profile for officer review"
+        summary = "Get user details by ID [🔒 SUPER_ADMIN, MPEDA_OFFICER]",
+        description = "**Required Roles:** SUPER_ADMIN or MPEDA_OFFICER\n\n" +
+                      "Fetch full stakeholder profile for officer review."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "User details fetched successfully"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "User not found with given ID"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden")
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only SUPER_ADMIN or MPEDA_OFFICER allowed")
     })
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<UserResponseDto>> getUserDetails(
@@ -97,8 +100,9 @@ public class UserManagementController {
     }
 
     @Operation(
-        summary = "Verify, approve, or reject user", 
-        description = "Update user status to ACTIVE (Approve) or REJECTED (Reject with mandatory comment). Returns updated user profile."
+        summary = "Verify, approve, or reject user [🔒 SUPER_ADMIN, MPEDA_OFFICER]",
+        description = "**Required Roles:** SUPER_ADMIN or MPEDA_OFFICER\n\n" +
+                      "Update user status to ACTIVE (Approve) or REJECTED (Reject with mandatory comment). Returns updated user profile."
     )
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
         description = "Payload to approve or reject user registration",

@@ -16,27 +16,27 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Request payload to atomically reserve inventory quantity for a buyer")
+@Schema(description = "Request payload to atomically reserve catch lot inventory quantity for a buyer. Fields marked with * are mandatory.")
 public class ReserveAllocationRequest {
 
     @NotNull(message = "sourceLotId is required")
-    @Schema(description = "Source catch lot ID", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Source catch lot UUID", requiredMode = Schema.RequiredMode.REQUIRED, example = "33333333-3333-3333-3333-333333333333")
     private UUID sourceLotId;
 
     @NotNull(message = "buyerId is required")
-    @Schema(description = "Buyer/exporter reference UUID", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Buyer / exporter stakeholder UUID", requiredMode = Schema.RequiredMode.REQUIRED, example = "22222222-2222-2222-2222-222222222222")
     private UUID buyerId;
 
     @NotNull(message = "quantity is required")
     @DecimalMin(value = "0.001", message = "quantity must be greater than 0")
-    @Schema(description = "Reserved quantity", example = "100.000", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Quantity to reserve (must be >= 0.001)", requiredMode = Schema.RequiredMode.REQUIRED, example = "100.000")
     private BigDecimal quantity;
 
     @Builder.Default
-    @Schema(description = "Quantity unit", example = "KG", defaultValue = "KG")
+    @Schema(description = "[OPTIONAL] Unit of measurement (defaults to KG if omitted)", requiredMode = Schema.RequiredMode.NOT_REQUIRED, example = "KG", defaultValue = "KG")
     private String unit = "KG";
 
     @NotBlank(message = "idempotencyKey is required")
-    @Schema(description = "Unique client-generated idempotency key to prevent double reservations", example = "res-uuid-12345", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Unique client-generated idempotency key to prevent duplicate reservations", requiredMode = Schema.RequiredMode.REQUIRED, example = "res-lot3333-20260615-001")
     private String idempotencyKey;
 }
