@@ -15,8 +15,8 @@ public interface LandingService {
     HomePortLandingResponse getTodaysLandings(UUID homePortId, String homePortName, Pageable pageable);
 
     /**
-     * Counts for the "Operational summary" cards: today's landings, pending weighing,
-     * completed and pending purchase. Currently returns dummy data.
+     * Counts for the "Operational summary" cards: today's landings (from DB for ARRIVED trips today),
+     * pending weighing, completed and pending purchase (currently placeholder values).
      */
     TodayCountResponse getTodayCounts();
 }

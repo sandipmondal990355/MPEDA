@@ -13,12 +13,14 @@ import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.repository.TripRepository;
 import com.mpeda.app.service.LandingService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -38,13 +40,23 @@ public class LandingServiceImpl implements LandingService {
     private final TripRepository tripRepository;
     private final MasterDataClient masterDataClient;
     private final String timezone;
+    private final Clock clock;
 
+    @Autowired
     public LandingServiceImpl(TripRepository tripRepository,
                               MasterDataClient masterDataClient,
                               @Value("${app.timezone:Asia/Kolkata}") String timezone) {
+        this(tripRepository, masterDataClient, timezone, Clock.systemDefaultZone());
+    }
+
+    LandingServiceImpl(TripRepository tripRepository,
+                       MasterDataClient masterDataClient,
+                       String timezone,
+                       Clock clock) {
         this.tripRepository = tripRepository;
         this.masterDataClient = masterDataClient;
         this.timezone = timezone;
+        this.clock = clock;
     }
 
     @Override
@@ -60,13 +72,10 @@ public class LandingServiceImpl implements LandingService {
                 : masterDataClient.findHarbourByName(homePortName.trim());
 
         // 2. "Today" = the calendar day in the business timezone, not the server's UTC day
-        ZoneId zone = ZoneId.of(timezone);
-        LocalDate today = LocalDate.now(zone);
-        OffsetDateTime from = today.atStartOfDay(zone).toOffsetDateTime();
-        OffsetDateTime to = today.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
+        DayWindow window = currentDayWindow();
 
         // 3. Trips that arrived today from this port (total count comes from the same query)
-        Page<Trip> page = tripRepository.findLandings(harbour.getId(), from, to, LANDED_STATUSES,
+        Page<Trip> page = tripRepository.findLandings(harbour.getId(), window.from(), window.to(), LANDED_STATUSES,
                 PageUtils.cap(pageable));
 
         // 4. Enrich: one Master-Data lookup per distinct vessel on this page (captain name is stored on the trip)
@@ -95,7 +104,7 @@ public class LandingServiceImpl implements LandingService {
                 .homePortId(harbour.getId())
                 .homePortName(harbour.getName())
                 .homePortCode(harbour.getCode())
-                .date(today)
+                .date(window.date())
                 .timezone(timezone)
                 .totalLandingsToday(page.getTotalElements())
                 .landings(landings)
@@ -103,15 +112,31 @@ public class LandingServiceImpl implements LandingService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public TodayCountResponse getTodayCounts() {
-        // TODO: replace the dummy values below with real counts once the weighing / purchase data exists
+        DayWindow window = currentDayWindow();
+        long todaysLandings = tripRepository.countByStatusAndArrivalAtBetween(
+                TripStatus.ARRIVED, window.from(), window.to());
+
         return TodayCountResponse.builder()
-                .date(LocalDate.now(ZoneId.of(timezone)))
-                .todaysLandings(24)
+                .date(window.date())
+                .todaysLandings(todaysLandings)
                 .pendingWeighing(8)
                 .completed(16)
                 .pendingPurchase(5)
                 .build();
+    }
+
+    private DayWindow currentDayWindow() {
+        // "Today" = the calendar day in the business timezone, not the server's UTC day
+        ZoneId zone = ZoneId.of(timezone);
+        LocalDate today = LocalDate.now(clock.withZone(zone));
+        OffsetDateTime from = today.atStartOfDay(zone).toOffsetDateTime();
+        OffsetDateTime to = today.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
+        return new DayWindow(today, from, to);
+    }
+
+    private record DayWindow(LocalDate date, OffsetDateTime from, OffsetDateTime to) {
     }
 
     // A failed lookup must not break the count / list: the vessel fields just come back null.
