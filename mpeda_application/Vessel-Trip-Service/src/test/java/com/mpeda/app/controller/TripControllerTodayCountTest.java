@@ -13,9 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -86,20 +88,37 @@ class TripControllerTodayCountTest {
     }
 
     @Test
-    void openApiConfigIncludesGatewayFirstByDefaultAndDirectWhenConfigured() {
-        OpenApiConfig gatewayDefaultConfig = new OpenApiConfig();
-        OpenAPI gatewayOpenApi = gatewayDefaultConfig.customOpenAPI();
-        assertThat(gatewayOpenApi.getServers())
-                .extracting("url")
-                .containsExactly("/vessel-trip", "/");
-        assertThat(gatewayOpenApi.getComponents().getSchemas())
+    void openApiConfigResolvesLocalAndNginxGatewayServersDynamically() {
+        OpenApiConfig config = new OpenApiConfig();
+        OpenAPI openApi = config.customOpenAPI();
+        assertThat(openApi.getServers()).isNullOrEmpty();
+        assertThat(openApi.getComponents().getSchemas())
                 .containsKeys("TripStatus", "HaulStatus", "StakeholderType");
 
-        OpenApiConfig localConfig = new OpenApiConfig();
-        ReflectionTestUtils.setField(localConfig, "primaryServerUrl", "/");
-        OpenAPI localOpenApi = localConfig.customOpenAPI();
-        assertThat(localOpenApi.getServers())
-                .extracting("url")
-                .containsExactly("/", "/vessel-trip");
+        var customizer = config.serverBaseUrlCustomizer();
+
+        MockHttpServletRequest localReq = new MockHttpServletRequest("GET", "/v3/api-docs");
+        localReq.addHeader(HttpHeaders.REFERER, "http://localhost:8083/swagger-ui/index.html");
+        assertThat(customizer.customize("http://localhost:8083", new ServletServerHttpRequest(localReq)))
+                .isEqualTo("/");
+
+        MockHttpServletRequest nginxRefererReq = new MockHttpServletRequest("GET", "/v3/api-docs");
+        nginxRefererReq.addHeader(HttpHeaders.REFERER, "http://16.4.128.229/vessel-trip/swagger-ui/index.html");
+        assertThat(customizer.customize("http://16.4.128.229", new ServletServerHttpRequest(nginxRefererReq)))
+                .isEqualTo("/vessel-trip");
+
+        MockHttpServletRequest forwardedPrefixReq = new MockHttpServletRequest("GET", "/v3/api-docs");
+        forwardedPrefixReq.addHeader("X-Forwarded-Prefix", "/vessel-trip/");
+        assertThat(customizer.customize("http://16.4.128.229", new ServletServerHttpRequest(forwardedPrefixReq)))
+                .isEqualTo("/vessel-trip");
+
+        MockHttpServletRequest proxyHeaderReq = new MockHttpServletRequest("GET", "/v3/api-docs");
+        proxyHeaderReq.addHeader("X-Real-IP", "10.0.0.1");
+        assertThat(customizer.customize("http://localhost:8083", new ServletServerHttpRequest(proxyHeaderReq)))
+                .isEqualTo("/vessel-trip");
+
+        ReflectionTestUtils.setField(config, "configuredServerUrl", "/vessel-trip");
+        assertThat(customizer.customize("http://localhost:8083", new ServletServerHttpRequest(localReq)))
+                .isEqualTo("/vessel-trip");
     }
 }

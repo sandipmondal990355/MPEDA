@@ -120,7 +120,7 @@ springdoc:
     tagsSorter: alpha
 
 openapi:
-  server-url: ${OPENAPI_SERVER_URL:/vessel-trip}
+  server-url: ${OPENAPI_SERVER_URL:auto}
 
 logging:
   level:
