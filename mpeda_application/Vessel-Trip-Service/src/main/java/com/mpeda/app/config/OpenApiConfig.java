@@ -28,8 +28,8 @@ public class OpenApiConfig {
 
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
 
-    @Value("${openapi.server-url:/}")
-    private String primaryServerUrl = "/";
+    @Value("${openapi.server-url:/vessel-trip}")
+    private String primaryServerUrl = "/vessel-trip";
 
     @Bean
     public OpenAPI customOpenAPI() {

@@ -86,20 +86,20 @@ class TripControllerTodayCountTest {
     }
 
     @Test
-    void openApiConfigIncludesDirectLocalServerFirstAndSupportsGatewayOverride() {
-        OpenApiConfig localDefaultConfig = new OpenApiConfig();
-        OpenAPI localOpenApi = localDefaultConfig.customOpenAPI();
-        assertThat(localOpenApi.getServers())
-                .extracting("url")
-                .containsExactly("/", "/vessel-trip");
-        assertThat(localOpenApi.getComponents().getSchemas())
-                .containsKeys("TripStatus", "HaulStatus", "StakeholderType");
-
-        OpenApiConfig gatewayConfig = new OpenApiConfig();
-        ReflectionTestUtils.setField(gatewayConfig, "primaryServerUrl", "/vessel-trip");
-        OpenAPI gatewayOpenApi = gatewayConfig.customOpenAPI();
+    void openApiConfigIncludesGatewayFirstByDefaultAndDirectWhenConfigured() {
+        OpenApiConfig gatewayDefaultConfig = new OpenApiConfig();
+        OpenAPI gatewayOpenApi = gatewayDefaultConfig.customOpenAPI();
         assertThat(gatewayOpenApi.getServers())
                 .extracting("url")
                 .containsExactly("/vessel-trip", "/");
+        assertThat(gatewayOpenApi.getComponents().getSchemas())
+                .containsKeys("TripStatus", "HaulStatus", "StakeholderType");
+
+        OpenApiConfig localConfig = new OpenApiConfig();
+        ReflectionTestUtils.setField(localConfig, "primaryServerUrl", "/");
+        OpenAPI localOpenApi = localConfig.customOpenAPI();
+        assertThat(localOpenApi.getServers())
+                .extracting("url")
+                .containsExactly("/", "/vessel-trip");
     }
 }
