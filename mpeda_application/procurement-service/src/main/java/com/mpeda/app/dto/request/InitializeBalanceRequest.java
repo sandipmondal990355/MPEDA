@@ -15,15 +15,15 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "Request payload to initialize lot quantity balance")
+@Schema(description = "Request payload to initialize the available quantity balance for a source catch lot. Fields marked with * are mandatory.")
 public class InitializeBalanceRequest {
 
     @NotNull(message = "sourceLotId is required")
-    @Schema(description = "Source lot ID", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Catch service source lot UUID", requiredMode = Schema.RequiredMode.REQUIRED, example = "33333333-3333-3333-3333-333333333333")
     private UUID sourceLotId;
 
     @NotNull(message = "totalQuantity is required")
     @DecimalMin(value = "0.000", message = "totalQuantity must be non-negative")
-    @Schema(description = "Initial total quantity available for the lot", example = "1000.000", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Initial total quantity available for the lot (must be >= 0.000)", requiredMode = Schema.RequiredMode.REQUIRED, example = "1000.000")
     private BigDecimal totalQuantity;
 }

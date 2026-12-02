@@ -1,5 +1,11 @@
 package com.mpeda.app.enums;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Schema(
+        description = "MPEDA stakeholder roles supported for JWT authorization: VESSEL_OPERATOR, AGENT, EXPORTER, PROCESSING_UNIT, MPEDA_OFFICER.",
+        enumAsRef = true
+)
 public enum StakeholderType {
     VESSEL_OPERATOR,
     AGENT,

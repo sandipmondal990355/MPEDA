@@ -1,6 +1,7 @@
 package com.mpeda.app.dto.response;
 
 import com.mpeda.app.enums.UserStatus;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -40,7 +41,10 @@ public record UserResponseDto(
         @Schema(description = "Mobile verification status flag", example = "true")
         Boolean mobileVerified,
 
-        @Schema(description = "Assigned user role names", example = "[\"VESSEL_OPERATOR\"]")
+        @ArraySchema(
+                arraySchema = @Schema(description = "Assigned user role names", example = "[\"VESSEL_OPERATOR\"]"),
+                schema = @Schema(description = "Assigned role name", example = "VESSEL_OPERATOR")
+        )
         Set<String> roles,
 
         @Schema(description = "Official registration or license number", example = "REG-MPEDA-2026-001")

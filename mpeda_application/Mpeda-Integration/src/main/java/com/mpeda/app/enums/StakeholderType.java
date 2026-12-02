@@ -1,6 +1,8 @@
 package com.mpeda.app.enums;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 
+@Schema(description = "Authenticated MPEDA stakeholder role / type extracted from JWT claims")
 public enum StakeholderType {
     VESSEL_OPERATOR,
     AGENT,

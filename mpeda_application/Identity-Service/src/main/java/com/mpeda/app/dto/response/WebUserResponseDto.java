@@ -1,6 +1,7 @@
 package com.mpeda.app.dto.response;
 
 import com.mpeda.app.enums.UserStatus;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
@@ -39,7 +40,10 @@ public record WebUserResponseDto(
         @Schema(description = "Mobile verification status flag", example = "true")
         Boolean mobileVerified,
 
-        @Schema(description = "Assigned web user role names", example = "[\"SUPER_ADMIN\"]")
+        @ArraySchema(
+                arraySchema = @Schema(description = "Assigned web user role names", example = "[\"SUPER_ADMIN\"]"),
+                schema = @Schema(description = "Assigned web role name", example = "SUPER_ADMIN")
+        )
         Set<String> roles,
 
         @Schema(description = "Office or physical address", example = "MPEDA Office, Kochi, Kerala")

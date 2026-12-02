@@ -1,8 +1,11 @@
 package com.mpeda.app.enums;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 /**
  * Stakeholder roles for Role-Based Access Control (RBAC) in the MPEDA traceability platform.
  */
+@Schema(description = "Stakeholder roles for Role-Based Access Control (RBAC) in the MPEDA traceability platform")
 public enum StakeholderType {
     VESSEL_OPERATOR,
     AGENT,

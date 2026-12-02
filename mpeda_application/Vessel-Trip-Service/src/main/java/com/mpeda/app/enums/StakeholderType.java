@@ -1,5 +1,8 @@
 package com.mpeda.app.enums;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Schema(description = "Stakeholder role types in MPEDA: VESSEL_OPERATOR, AGENT, EXPORTER, PROCESSING_UNIT, MPEDA_OFFICER")
 public enum StakeholderType {
     VESSEL_OPERATOR,
     AGENT,

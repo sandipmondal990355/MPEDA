@@ -27,4 +27,9 @@ public final class SecurityRoles {
     public static final String HAS_PLANT_WRITE = "hasAnyRole('MPEDA_OFFICER', 'PROCESSING_UNIT')";
     public static final String HAS_EXPORTER_WRITE = "hasAnyRole('MPEDA_OFFICER', 'EXPORTER')";
     public static final String HAS_ANY_STAKEHOLDER = "hasAnyRole('MPEDA_OFFICER', 'VESSEL_OPERATOR', 'AGENT', 'EXPORTER', 'PROCESSING_UNIT')";
+
+    // Swagger / OpenAPI role description snippet (aligned with SecurityConfig /api/** authenticated)
+    public static final String SWAGGER_ANY_STAKEHOLDER =
+            "**Required Roles:** Any authenticated Mobile role (SUPER_ADMIN, ADMIN, VESSEL_OPERATOR, CAPTAIN, AGENT, EXPORTER, PROCESSING_UNIT) " +
+            "or Web role (SUPER_ADMIN, MPEDA_OFFICER, OPERATOR) — requires a valid JWT Bearer token (`/api/**` authenticated; no `@PreAuthorize` restriction enforced).\n\n";
 }

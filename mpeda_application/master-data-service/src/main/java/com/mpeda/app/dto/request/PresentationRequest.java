@@ -16,11 +16,11 @@ import lombok.NoArgsConstructor;
 @Schema(description = "Request payload for creating or updating a fish presentation")
 public class PresentationRequest {
 
-    @Schema(description = "Name of the presentation", example = "Whole", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "* [REQUIRED] Name of the fish presentation (max 150 chars)", example = "Whole", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank(message = "Presentation name is required")
     @Size(max = 150, message = "Presentation name must not exceed 150 characters")
     private String presentationName;
 
-    @Schema(description = "Status (defaults to ACTIVE on create, unchanged on update if omitted)", example = "ACTIVE")
+    @Schema(description = "[OPTIONAL] Presentation status (Allowed: ACTIVE, INACTIVE; defaults to ACTIVE on create, unchanged on update if omitted)", example = "ACTIVE", allowableValues = {"ACTIVE", "INACTIVE"}, requiredMode = Schema.RequiredMode.NOT_REQUIRED)
     private GeneralStatus status;
 }

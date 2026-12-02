@@ -2,6 +2,7 @@ package com.mpeda.app.enums;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -9,6 +10,7 @@ import java.util.Arrays;
 
 @Getter
 @RequiredArgsConstructor
+@Schema(description = "Supported application languages for user preferences (ENGLISH, HINDI, TELUGU, TAMIL, MALAYALAM, BENGALI, GUJARATI, MARATHI, ODIA, KANNADA)")
 public enum AppLanguage {
     ENGLISH("en", "English", "English"),
     HINDI("hi", "Hindi", "हिन्दी"),

@@ -1,5 +1,6 @@
 package com.mpeda.app.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -11,11 +12,19 @@ import java.time.OffsetDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "Standard API response envelope wrapping operation status, message, payload, and timestamp")
 public class ApiResponse<T> {
 
+    @Schema(description = "Indicates whether the API operation succeeded", example = "true")
     private boolean success;
+
+    @Schema(description = "Human-readable status message", example = "Operation completed successfully")
     private String message;
+
+    @Schema(description = "Response payload data")
     private T data;
+
+    @Schema(description = "Response generation timestamp in ISO-8601 format", example = "2026-12-02T10:15:30+05:30")
     @Builder.Default
     private OffsetDateTime timestamp = OffsetDateTime.now();
 

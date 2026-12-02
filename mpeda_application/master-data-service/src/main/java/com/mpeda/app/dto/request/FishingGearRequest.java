@@ -16,21 +16,21 @@ import lombok.NoArgsConstructor;
 @Schema(description = "Request payload for creating or updating fishing gear classifications")
 public class FishingGearRequest {
 
-    @Schema(description = "FAO/MPEDA standard fishing gear code", example = "GEAR-OT-01")
+    @Schema(description = "* [REQUIRED] FAO/MPEDA standard fishing gear code (max 40 chars)", example = "GEAR-OT-01", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank(message = "Gear code is required")
     @Size(max = 40, message = "Gear code must not exceed 40 characters")
     private String code;
 
-    @Schema(description = "Standard commercial fishing gear name", example = "Otter Trawl")
+    @Schema(description = "* [REQUIRED] Standard commercial fishing gear name (max 150 chars)", example = "Otter Trawl", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotBlank(message = "Gear name is required")
     @Size(max = 150, message = "Gear name must not exceed 150 characters")
     private String name;
 
-    @Schema(description = "Technical gear specification and fishing method description", example = "Bottom trawling net fitted with otter boards used for offshore shrimp and demersal fish catch")
+    @Schema(description = "[OPTIONAL] Technical gear specification and fishing method description (max 500 chars)", example = "Bottom trawling net fitted with otter boards used for offshore shrimp and demersal fish catch", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
     @Size(max = 500, message = "Description must not exceed 500 characters")
     private String description;
 
-    @Schema(description = "Active permitted gear status", example = "true")
+    @Schema(description = "* [REQUIRED] Active permitted gear status flag (defaults to true)", example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "Active flag must be specified")
     @Builder.Default
     private Boolean active = true;
