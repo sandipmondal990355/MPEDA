@@ -49,6 +49,17 @@ public interface TripRepository extends JpaRepository<Trip, UUID> {
 
     boolean existsByVesselIdAndStatusAndIdNot(UUID vesselId, TripStatus status, UUID id);
 
+    /** Count of trips with the given status whose arrivalAt falls in [from, to). */
+    @Query("""
+           select count(t) from Trip t
+           where t.status = :status
+             and t.arrivalAt >= :from
+             and t.arrivalAt < :to
+           """)
+    long countByStatusAndArrivalAtBetween(@Param("status") TripStatus status,
+                                          @Param("from") OffsetDateTime from,
+                                          @Param("to") OffsetDateTime to);
+
     /** Trips that arrived in [from, to) from the given departure (home) port. */
     @Query("""
            select t from Trip t
