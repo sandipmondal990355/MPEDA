@@ -21,6 +21,6 @@ public class VesselDto {
     private String callSign;
     @Schema(description = "Fishing license number", example = "LIC-KL-2026-8891")
     private String licenseNo;
-    @Schema(description = "Home port name/identifier", example = "Cochin Fisheries Harbour")
-    private String homePort;
+    @Schema(description = "Home port / harbour details", implementation = HarbourDto.class)
+    private HarbourDto homePort;
 }
