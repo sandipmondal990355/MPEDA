@@ -54,15 +54,15 @@ public class VesselResponse {
     @Schema(description = "Radio call sign of the vessel", example = "VWXY")
     private String callSign;
 //    private String fishingGear;
-    @Schema(description = "UUID of the home port / harbour", example = "4ba85f64-5717-4562-b3fc-2c963f66afa7")
-    private UUID homePort;
+    @Schema(description = "Home port / harbour master details", implementation = HarbourResponse.class)
+    private HarbourResponse homePort;
 
     @Schema(description = "Registered address of the vessel", example = "123 Ocean Drive, Kochi, Kerala, India")
     private String address;
 
     @ArraySchema(
-            arraySchema = @Schema(description = "List of associated fishing gear UUIDs"),
-            schema = @Schema(description = "Fishing gear UUID", example = "3fa85f64-5717-4562-b3fc-2c963f66afa6")
+            arraySchema = @Schema(description = "List of associated fishing gear master details"),
+            schema = @Schema(description = "Fishing gear master details", implementation = FishingGearResponse.class)
     )
-    private List<UUID> fishingGear;
+    private List<FishingGearResponse> fishingGear;
 }

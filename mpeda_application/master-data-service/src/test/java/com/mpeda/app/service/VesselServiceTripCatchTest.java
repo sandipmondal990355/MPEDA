@@ -4,12 +4,18 @@ import com.mpeda.app.client.CatchClient;
 import com.mpeda.app.client.DocumentClient;
 import com.mpeda.app.client.VesselTripClient;
 import com.mpeda.app.dto.client.ExternalTripDto;
+import com.mpeda.app.dto.response.PagedResponse;
+import com.mpeda.app.dto.response.VesselResponse;
 import com.mpeda.app.dto.response.VesselTripCatchSummaryResponse;
 import com.mpeda.app.dto.response.VesselTripSummaryDto;
+import com.mpeda.app.entity.FishingGearEntity;
+import com.mpeda.app.entity.HarbourEntity;
 import com.mpeda.app.entity.VesselEntity;
 import com.mpeda.app.entity.enums.VesselStatus;
 import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.exception.ResourceNotFoundException;
+import com.mpeda.app.repository.FishingGearRepository;
+import com.mpeda.app.repository.HarbourRepository;
 import com.mpeda.app.repository.VesselRepository;
 import com.mpeda.app.service.impl.VesselServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,10 +25,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,6 +46,12 @@ class VesselServiceTripCatchTest {
 
     @Mock
     private VesselRepository vesselRepository;
+
+    @Mock
+    private HarbourRepository harbourRepository;
+
+    @Mock
+    private FishingGearRepository fishingGearRepository;
 
     @Mock
     private VesselTripClient vesselTripClient;
@@ -181,6 +199,92 @@ class VesselServiceTripCatchTest {
         assertEquals(tripId1, summary.getTripId());
         assertEquals("TRP-2026-0001", summary.getTripNo());
         assertEquals(9L, summary.getCatchRecordCount());
+    }
+
+    @Test
+    @DisplayName("searchVessels batch-resolves homePort and fishingGear details without N+1 queries and preserves gear order")
+    @SuppressWarnings("unchecked")
+    void testSearchVessels_ResolvesHomePortAndFishingGearDetailsInBatch() {
+        UUID harbourId = UUID.randomUUID();
+        UUID gearId1 = UUID.randomUUID();
+        UUID gearId2 = UUID.randomUUID();
+
+        VesselEntity v1 = VesselEntity.builder()
+                .id(UUID.randomUUID())
+                .registrationNo("IND-KL-02-MM-1042")
+                .name("Ocean Sagar Pride")
+                .ownerId(UUID.randomUUID())
+                .flagCountry("INDIA")
+                .homePort(harbourId)
+                .fishingGear(List.of(gearId2, gearId1))
+                .status(VesselStatus.ACTIVE)
+                .build();
+
+        VesselEntity v2 = VesselEntity.builder()
+                .id(UUID.randomUUID())
+                .registrationNo("IND-KL-02-MM-1043")
+                .name("Sea Star")
+                .ownerId(UUID.randomUUID())
+                .flagCountry("INDIA")
+                .homePort(null)
+                .fishingGear(List.of())
+                .status(VesselStatus.ACTIVE)
+                .build();
+
+        HarbourEntity harbour = HarbourEntity.builder()
+                .id(harbourId)
+                .code("HBR-COCHIN-01")
+                .name("Cochin Fisheries Harbour")
+                .state("Kerala")
+                .country("INDIA")
+                .latitude(new BigDecimal("9.931233"))
+                .longitude(new BigDecimal("76.267304"))
+                .active(true)
+                .build();
+
+        FishingGearEntity gear1 = FishingGearEntity.builder()
+                .id(gearId1)
+                .code("GEAR-OT-01")
+                .name("Otter Trawl")
+                .description("Bottom trawling net")
+                .active(true)
+                .build();
+
+        FishingGearEntity gear2 = FishingGearEntity.builder()
+                .id(gearId2)
+                .code("GEAR-GN-02")
+                .name("Gill Net")
+                .description("Vertical Drift Gill Net")
+                .active(true)
+                .build();
+
+        Pageable pageable = PageRequest.of(0, 20);
+        when(vesselRepository.findAll(any(Specification.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(v1, v2), pageable, 2));
+        when(harbourRepository.findAllById(Set.of(harbourId))).thenReturn(List.of(harbour));
+        when(fishingGearRepository.findAllById(Set.of(gearId1, gearId2))).thenReturn(List.of(gear1, gear2));
+
+        PagedResponse<VesselResponse> pageResponse = vesselService.searchVessels(null, null, null, null, pageable);
+
+        assertEquals(2, pageResponse.getContent().size());
+
+        VesselResponse r1 = pageResponse.getContent().get(0);
+        assertNotNull(r1.getHomePort());
+        assertEquals(harbourId, r1.getHomePort().getId());
+        assertEquals("HBR-COCHIN-01", r1.getHomePort().getCode());
+        assertEquals("Cochin Fisheries Harbour", r1.getHomePort().getName());
+        assertEquals(2, r1.getFishingGear().size());
+        assertEquals(gearId2, r1.getFishingGear().get(0).getId());
+        assertEquals("Gill Net", r1.getFishingGear().get(0).getName());
+        assertEquals(gearId1, r1.getFishingGear().get(1).getId());
+        assertEquals("Otter Trawl", r1.getFishingGear().get(1).getName());
+
+        VesselResponse r2 = pageResponse.getContent().get(1);
+        assertNull(r2.getHomePort());
+        assertTrue(r2.getFishingGear().isEmpty());
+
+        verify(harbourRepository, times(1)).findAllById(any());
+        verify(fishingGearRepository, times(1)).findAllById(any());
     }
 }
 

@@ -6,6 +6,8 @@ import com.mpeda.app.client.VesselTripClient;
 import com.mpeda.app.dto.client.ExternalTripDto;
 import com.mpeda.app.dto.request.VesselRequest;
 import com.mpeda.app.dto.request.VesselUpdateRequest;
+import com.mpeda.app.dto.response.FishingGearResponse;
+import com.mpeda.app.dto.response.HarbourResponse;
 import com.mpeda.app.dto.response.PagedResponse;
 import com.mpeda.app.dto.response.VesselResponse;
 import com.mpeda.app.dto.response.OwnerVesselSummaryResponse;
@@ -13,11 +15,15 @@ import com.mpeda.app.dto.response.OwnerVesselsResponse;
 import com.mpeda.app.dto.response.VesselDocumentDto;
 import com.mpeda.app.dto.response.VesselTripCatchSummaryResponse;
 import com.mpeda.app.dto.response.VesselTripSummaryDto;
+import com.mpeda.app.entity.FishingGearEntity;
+import com.mpeda.app.entity.HarbourEntity;
 import com.mpeda.app.entity.VesselEntity;
 import com.mpeda.app.entity.enums.VesselStatus;
 import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.exception.ResourceAlreadyExistsException;
 import com.mpeda.app.exception.ResourceNotFoundException;
+import com.mpeda.app.repository.FishingGearRepository;
+import com.mpeda.app.repository.HarbourRepository;
 import com.mpeda.app.repository.VesselRepository;
 import com.mpeda.app.service.VesselService;
 import jakarta.persistence.criteria.Predicate;
@@ -31,8 +37,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -42,6 +51,8 @@ import java.util.stream.Collectors;
 public class VesselServiceImpl implements VesselService {
 
     private final VesselRepository vesselRepository;
+    private final HarbourRepository harbourRepository;
+    private final FishingGearRepository fishingGearRepository;
     private final VesselTripClient vesselTripClient;
     private final CatchClient catchClient;
     private final DocumentClient documentClient;
@@ -71,7 +82,15 @@ public class VesselServiceImpl implements VesselService {
         };
 
         Page<VesselEntity> page = vesselRepository.findAll(spec, pageable);
-        return PagedResponse.fromPage(page.map(this::mapToResponse));
+        List<VesselResponse> content = mapToResponses(page.getContent());
+        return PagedResponse.<VesselResponse>builder()
+                .content(content)
+                .pageNumber(page.getNumber())
+                .pageSize(page.getSize())
+                .totalElements(page.getTotalElements())
+                .totalPages(page.getTotalPages())
+                .isLast(page.isLast())
+                .build();
     }
 
     @Override
@@ -326,23 +345,91 @@ public class VesselServiceImpl implements VesselService {
     }
 
     private VesselResponse mapToResponse(VesselEntity entity) {
-        return VesselResponse.builder()
+        return mapToResponses(List.of(entity)).get(0);
+    }
+
+    private List<VesselResponse> mapToResponses(List<VesselEntity> entities) {
+        if (entities == null || entities.isEmpty()) {
+            return List.of();
+        }
+
+        Set<UUID> homePortIds = entities.stream()
+                .map(VesselEntity::getHomePort)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<UUID, HarbourResponse> harbourMap = homePortIds.isEmpty()
+                ? Collections.emptyMap()
+                : harbourRepository.findAllById(homePortIds).stream()
+                        .collect(Collectors.toMap(HarbourEntity::getId, this::toHarbourResponse, (a, b) -> a));
+
+        Set<UUID> gearIds = entities.stream()
+                .map(VesselEntity::getFishingGear)
+                .filter(Objects::nonNull)
+                .flatMap(List::stream)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<UUID, FishingGearResponse> gearMap = gearIds.isEmpty()
+                ? Collections.emptyMap()
+                : fishingGearRepository.findAllById(gearIds).stream()
+                        .collect(Collectors.toMap(FishingGearEntity::getId, this::toFishingGearResponse, (a, b) -> a));
+
+        return entities.stream()
+                .map(entity -> {
+                    HarbourResponse resolvedHomePort = entity.getHomePort() == null
+                            ? null
+                            : harbourMap.get(entity.getHomePort());
+
+                    List<FishingGearResponse> resolvedGears = entity.getFishingGear() == null
+                            ? List.of()
+                            : entity.getFishingGear().stream()
+                                    .filter(Objects::nonNull)
+                                    .map(gearMap::get)
+                                    .filter(Objects::nonNull)
+                                    .toList();
+
+                    return VesselResponse.builder()
+                            .id(entity.getId())
+                            .registrationNo(entity.getRegistrationNo())
+                            .name(entity.getName())
+                            .imoNo(entity.getImoNo())
+                            .ownerId(entity.getOwnerId())
+                            .flagCountry(entity.getFlagCountry())
+                            .licenseNo(entity.getLicenseNo())
+                            .size(entity.getSize())
+                            .callSign(entity.getCallSign())
+                            .address(entity.getAddress())
+                            .fishingGear(resolvedGears)
+                            .homePort(resolvedHomePort)
+                            .status(entity.getStatus())
+                            .createdAt(entity.getCreatedAt())
+                            .updatedAt(entity.getUpdatedAt())
+                            .build();
+                })
+                .toList();
+    }
+
+    private HarbourResponse toHarbourResponse(HarbourEntity entity) {
+        return HarbourResponse.builder()
                 .id(entity.getId())
-                .registrationNo(entity.getRegistrationNo())
+                .code(entity.getCode())
                 .name(entity.getName())
-                .imoNo(entity.getImoNo())
-                .ownerId(entity.getOwnerId())
-                .flagCountry(entity.getFlagCountry())
-                .licenseNo(entity.getLicenseNo())
-                .size(entity.getSize())
-                .callSign(entity.getCallSign())
-                .address(entity.getAddress())
-                .fishingGear(entity.getFishingGear() == null ? List.of() : new ArrayList<>(entity.getFishingGear()))
-//                .fishingGear(entity.getFishingGear())
-                .homePort(entity.getHomePort())
-                .status(entity.getStatus())
-                .createdAt(entity.getCreatedAt())
-                .updatedAt(entity.getUpdatedAt())
+                .state(entity.getState())
+                .country(entity.getCountry())
+                .latitude(entity.getLatitude())
+                .longitude(entity.getLongitude())
+                .active(entity.getActive())
+                .build();
+    }
+
+    private FishingGearResponse toFishingGearResponse(FishingGearEntity entity) {
+        return FishingGearResponse.builder()
+                .id(entity.getId())
+                .code(entity.getCode())
+                .name(entity.getName())
+                .description(entity.getDescription())
+                .active(entity.getActive())
                 .build();
     }
 }
