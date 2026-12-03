@@ -2,7 +2,9 @@ package com.mpeda.app.service.impl;
 
 import com.mpeda.app.dto.request.RegisterRequestDto;
 import com.mpeda.app.dto.response.ApiResponse;
+import com.mpeda.app.dto.response.HarbourDetailsDto;
 import com.mpeda.app.dto.response.RegisterResponseDto;
+import com.mpeda.app.dto.response.UserResponseDto;
 import com.mpeda.app.entity.Language;
 import com.mpeda.app.entity.Role;
 import com.mpeda.app.entity.SessionVerificationToken;
@@ -10,6 +12,7 @@ import com.mpeda.app.entity.User;
 import com.mpeda.app.enums.AppLanguage;
 import com.mpeda.app.enums.MobileRole;
 import com.mpeda.app.enums.TokenStatus;
+import com.mpeda.app.enums.UserStatus;
 import com.mpeda.app.mapper.UserMapper;
 import com.mpeda.app.repository.DeletedUserRepository;
 import com.mpeda.app.repository.LanguageRepository;
@@ -30,8 +33,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,6 +58,7 @@ class UserServiceImplAgentTest {
     @Mock private EmailService emailService;
     @Mock private VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
     @Mock private DeletedUserRepository deletedUserRepository;
+    @Mock private HarbourLookupService harbourLookupService;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -183,5 +189,47 @@ class UserServiceImplAgentTest {
         assertEquals(generatedId, response.data().id());
         assertEquals("temp-token", response.data().registrationToken());
         verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    @DisplayName("Should return homePort ID and homePortDetails object in getUserProfile")
+    void getUserProfile_withHomePortId_returnsHomePortDetails() {
+        UUID userId = UUID.randomUUID();
+        UUID harbourId = UUID.randomUUID();
+        String harbourIdStr = harbourId.toString();
+
+        User agent = User.builder()
+                .id(userId)
+                .userId("MPEDA-MOB-AG-2026-00001")
+                .firstName("Agent")
+                .lastName("User")
+                .email("agent@test.com")
+                .mobileNumber("9876543210")
+                .homePort(harbourIdStr)
+                .status(UserStatus.ACTIVE)
+                .build();
+
+        UserResponseDto baseDto = new UserResponseDto(
+                userId, "MPEDA-MOB-AG-2026-00001", "Agent", null, "User", "Agent User",
+                "agent@test.com", false, "9876543210", true, Set.of("AGENT"),
+                null, harbourIdStr, null, null, null, UserStatus.ACTIVE, "en", "APPROVED",
+                LocalDateTime.now(), LocalDateTime.now()
+        );
+
+        HarbourDetailsDto harbourDetails = new HarbourDetailsDto(
+                harbourId, "HBR-COCHIN-01", "Cochin Fisheries Harbour", "Kerala", "INDIA",
+                new BigDecimal("9.9312330"), new BigDecimal("76.2673040"), true
+        );
+
+        when(userRepository.findByUserIdOrEmailOrMobileNumber("MPEDA-MOB-AG-2026-00001", "MPEDA-MOB-AG-2026-00001", "MPEDA-MOB-AG-2026-00001"))
+                .thenReturn(Optional.of(agent));
+        when(userMapper.toResponseDto(agent)).thenReturn(baseDto);
+        when(harbourLookupService.findByHomePort(harbourIdStr)).thenReturn(harbourDetails);
+
+        UserResponseDto profile = userService.getUserProfile("MPEDA-MOB-AG-2026-00001");
+
+        assertNotNull(profile);
+        assertEquals(harbourIdStr, profile.homePort());
+        assertEquals(harbourDetails, profile.homePortDetails());
     }
 }

@@ -50,8 +50,11 @@ public record UserResponseDto(
         @Schema(description = "Official registration or license number", example = "REG-MPEDA-2026-001")
         String registrationNumber,
 
-        @Schema(description = "Home port / harbor (for Agent)", example = "Kochi")
+        @Schema(description = "Home port / harbor ID (for Agent)", example = "4ba85f64-5717-4562-b3fc-2c963f66afa7")
         String homePort,
+
+        @Schema(description = "Home port / harbour details from harbours table (null if not set or not found)")
+        HarbourDetailsDto homePortDetails,
 
         @Schema(description = "Physical address", example = "Industrial Area, Kochi")
         String address,

@@ -14,15 +14,17 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
-import io.swagger.v3.oas.models.servers.Server;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springdoc.core.customizers.ServerBaseUrlCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRequest;
 
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -32,6 +34,7 @@ import java.util.Set;
 public class OpenApiConfig {
 
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
+    private static final String GATEWAY_PREFIX = "/identity";
 
     private static final Set<String> PUBLIC_PATHS = Set.of(
             "/api/v1/auth/languages",
@@ -47,11 +50,12 @@ public class OpenApiConfig {
             "/api/v1/web/auth/reset-password"
     );
 
-    @Value("${openapi.server-url:/identity}")
-    private String primaryServerUrl = "/identity";
+    @Value("${openapi.server-url:auto}")
+    private String configuredServerUrl = "auto";
 
     @Bean
     public OpenAPI customOpenAPI() {
+        // Leave servers unset so SpringDoc resolves the server base URL per request via ServerBaseUrlCustomizer.
         return new OpenAPI()
                 .info(new Info()
                         .title("MPEDA Seafood Traceability - Identity-Service API")
@@ -72,7 +76,6 @@ public class OpenApiConfig {
                         .license(new License()
                                 .name("Apache 2.0")
                                 .url("https://www.apache.org/licenses/LICENSE-2.0")))
-                .servers(buildServers())
                 .addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME_NAME))
                 .components(new Components()
                         .addSecuritySchemes(SECURITY_SCHEME_NAME,
@@ -116,25 +119,55 @@ public class OpenApiConfig {
                 || path.startsWith("/api/v1/auth/email-otp/");
     }
 
-    private List<Server> buildServers() {
-        Server gatewayServer = new Server()
-                .url("/identity")
-                .description("Nginx Gateway Path");
-        Server directServer = new Server()
-                .url("/")
-                .description("Direct Service URL");
+    @Bean
+    public ServerBaseUrlCustomizer serverBaseUrlCustomizer() {
+        return (serverBaseUrl, httpRequest) -> resolveServerUrl(httpRequest);
+    }
 
-        if ("/".equals(primaryServerUrl)) {
-            return List.of(directServer, gatewayServer);
+    String resolveServerUrl(HttpRequest httpRequest) {
+        if (configuredServerUrl != null && !configuredServerUrl.isBlank()
+                && !"auto".equalsIgnoreCase(configuredServerUrl.trim())) {
+            return configuredServerUrl.trim();
         }
-        if ("/identity".equals(primaryServerUrl) || primaryServerUrl == null || primaryServerUrl.isBlank()) {
-            return List.of(gatewayServer, directServer);
+        if (httpRequest == null) {
+            return "/";
         }
-        return List.of(
-                new Server().url(primaryServerUrl).description("Configured Service URL"),
-                gatewayServer,
-                directServer
-        );
+
+        HttpHeaders headers = httpRequest.getHeaders();
+        String forwardedPrefix = headers.getFirst("X-Forwarded-Prefix");
+        if (forwardedPrefix != null && !forwardedPrefix.isBlank()) {
+            String normalized = forwardedPrefix.split(",")[0].trim();
+            while (normalized.length() > 1 && normalized.endsWith("/")) {
+                normalized = normalized.substring(0, normalized.length() - 1);
+            }
+            return normalized.isEmpty() ? "/" : normalized;
+        }
+
+        String referer = headers.getFirst(HttpHeaders.REFERER);
+        if (referer != null && !referer.isBlank()) {
+            try {
+                String path = URI.create(referer.trim()).getPath();
+                if (path != null && (path.equals(GATEWAY_PREFIX) || path.startsWith(GATEWAY_PREFIX + "/"))) {
+                    return GATEWAY_PREFIX;
+                }
+                return "/";
+            } catch (IllegalArgumentException ignored) {
+                // Fall through to proxy-header check
+            }
+        }
+
+        if (hasHeader(headers, "X-Forwarded-For")
+                || hasHeader(headers, "X-Forwarded-Host")
+                || hasHeader(headers, "X-Real-IP")) {
+            return GATEWAY_PREFIX;
+        }
+
+        return "/";
+    }
+
+    private static boolean hasHeader(HttpHeaders headers, String name) {
+        String value = headers.getFirst(name);
+        return value != null && !value.isBlank();
     }
 
     private <E extends Enum<E>> Schema<String> enumSchema(E[] values, String description) {

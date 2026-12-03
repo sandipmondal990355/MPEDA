@@ -73,4 +73,10 @@ springdoc:
     tagsSorter: alpha
 
 openapi:
-  server-url: ${OPENAPI_SERVER_URL:/identity}
+  server-url: ${OPENAPI_SERVER_URL:auto}
+
+masterdata:
+  datasource:
+    url: ${MASTERDATA_DATASOURCE_URL:jdbc:postgresql://10.0.0.221:5432/masterdata_db}
+    username: ${MASTERDATA_DATASOURCE_USERNAME:${SPRING_DATASOURCE_USERNAME:postgres}}
+    password: ${MASTERDATA_DATASOURCE_PASSWORD:${SPRING_DATASOURCE_PASSWORD:pgadmin}}
