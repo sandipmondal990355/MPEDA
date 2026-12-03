@@ -31,7 +31,11 @@ public interface DocumentService {
     // --- User scoped operations (Enforces ownership check: uploadedBy == currentUser) ---
     DocumentResponseDto getDocumentById(UUID documentId, String currentUser);
 
-    List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser);
+    List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser, boolean isCaptain);
+
+    default List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser) {
+        return getDocumentsByResource(resourceType, resourceId, currentUser, false);
+    }
 
     List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser, boolean isCaptain);
 

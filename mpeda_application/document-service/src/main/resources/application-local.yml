@@ -51,4 +51,4 @@ springdoc:
     tagsSorter: alpha
 
 openapi:
-  server-url: ${OPENAPI_SERVER_URL:/}
+  server-url: ${OPENAPI_SERVER_URL:auto}
