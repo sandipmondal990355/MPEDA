@@ -65,6 +65,7 @@ class UserServiceImplCaptainTest {
     @Mock private EmailService emailService;
     @Mock private VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
     @Mock private DeletedUserRepository deletedUserRepository;
+    @Mock private HarbourLookupService harbourLookupService;
 
     @InjectMocks
     private UserServiceImpl userService;
@@ -379,6 +380,7 @@ class UserServiceImplCaptainTest {
                 Set.of("CAPTAIN"),
                 u.getRegistrationNumber(),
                 u.getHomePort(),
+                null,
                 u.getAddress(),
                 u.getOrganizationDetails(),
                 u.getStatus(),

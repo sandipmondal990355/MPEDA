@@ -65,6 +65,7 @@ class AuthControllerCaptainRbacTest {
                 Set.of("CAPTAIN"),
                 null,
                 null,
+                null,
                 "Kochi Harbour",
                 null,
                 UserStatus.ACTIVE,

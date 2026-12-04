@@ -36,6 +36,7 @@ public interface UserMapper {
 
     @Mapping(target = "roles", source = "userRoles", qualifiedByName = "mapUserRolesToRoleNames")
     @Mapping(target = "language", source = "language", qualifiedByName = "mapLanguageToCode")
+    @Mapping(target = "homePortDetails", ignore = true)
     UserResponseDto toResponseDto(User user);
 
     @Named("mapUserRolesToRoleNames")

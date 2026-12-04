@@ -53,11 +53,12 @@ public class DocumentServiceImpl implements DocumentService {
         validateFile(file);
         validateUploadRequest(requestDto);
 
+        String trimmedResourceId = requestDto.getResourceId().trim();
         String originalFileName = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "file");
-        String objectKey = generateObjectKey(requestDto.getResourceType(), requestDto.getResourceId(), originalFileName);
+        String objectKey = generateObjectKey(requestDto.getResourceType(), trimmedResourceId, originalFileName);
 
         log.info("Uploading single document. Resource: {}/{}, Key: {}",
-                requestDto.getResourceType(), requestDto.getResourceId(), objectKey);
+                requestDto.getResourceType(), trimmedResourceId, objectKey);
 
         PutObjectResponse s3Response = s3StorageService.uploadFile(file, objectKey);
 
@@ -73,7 +74,7 @@ public class DocumentServiceImpl implements DocumentService {
                     .fileSize(file.getSize())
                     .fileChecksum(s3Response.eTag())
                     .resourceType(requestDto.getResourceType())
-                    .resourceId(requestDto.getResourceId())
+                    .resourceId(trimmedResourceId)
                     .documentCategory(requestDto.getDocumentCategory())
                     .documentNumber(encryptedDocNumber)
                     .currentVersion(1)
@@ -142,8 +143,9 @@ public class DocumentServiceImpl implements DocumentService {
                 validateFile(file);
                 validateItemPayload(itemDto, i);
 
+                String trimmedResourceId = itemDto.getResourceId().trim();
                 String originalFileName = StringUtils.cleanPath(file.getOriginalFilename() != null ? file.getOriginalFilename() : "file_" + i);
-                String objectKey = generateObjectKey(itemDto.getResourceType(), itemDto.getResourceId(), originalFileName);
+                String objectKey = generateObjectKey(itemDto.getResourceType(), trimmedResourceId, originalFileName);
 
                 PutObjectResponse s3Response = s3StorageService.uploadFile(file, objectKey);
                 uploadedKeysForCleanup.add(objectKey);
@@ -158,7 +160,7 @@ public class DocumentServiceImpl implements DocumentService {
                         .fileSize(file.getSize())
                         .fileChecksum(s3Response.eTag())
                         .resourceType(itemDto.getResourceType())
-                        .resourceId(itemDto.getResourceId())
+                        .resourceId(trimmedResourceId)
                         .documentCategory(itemDto.getDocumentCategory())
                         .documentNumber(encryptedDocNumber)
                         .currentVersion(1)
@@ -282,72 +284,41 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser) {
-        return documentRepository.findByResourceTypeAndResourceIdAndStatus(resourceType, resourceId, DocumentStatus.ACTIVE)
-                .stream()
-                .filter(doc -> doc.getUploadedBy() != null && doc.getUploadedBy().equalsIgnoreCase(currentUser))
-                .map(this::mapToDocumentResponseDto)
-                .toList();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser, boolean isCaptain) {
-        if (filterDto == null) {
-            throw new InvalidFileException("Filter payload cannot be null");
-        }
-        if (filterDto.getResourceType() == null) {
+    public List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser, boolean isCaptain) {
+        if (resourceType == null) {
             throw new InvalidFileException("Resource type is required");
         }
-        if (!StringUtils.hasText(filterDto.getResourceId())) {
+        if (!StringUtils.hasText(resourceId)) {
             throw new InvalidFileException("Resource ID is required and cannot be empty");
         }
         if (!StringUtils.hasText(currentUser) || "ANONYMOUS".equalsIgnoreCase(currentUser)) {
             throw new AccessDeniedException("Authentication is required to access your documents");
         }
 
-        // If the logged in user has role as "CAPTAIN", fetch its Signatures documents based on resourceId
-        if (isCaptain) {
-            log.info("Caller has CAPTAIN role. Fetching signature documents for resourceId: {}", filterDto.getResourceId());
-            List<Document> signatureDocs;
-            if (filterDto.getResourceType() != null) {
-                signatureDocs = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
-                        filterDto.getResourceType(),
-                        filterDto.getResourceId().trim(),
-                        DocumentCategory.OWNER_SIGNATURE,
-                        DocumentStatus.ACTIVE);
-            } else {
-                signatureDocs = documentRepository.findByResourceIdAndDocumentCategoryAndStatus(
-                        filterDto.getResourceId().trim(),
-                        DocumentCategory.OWNER_SIGNATURE,
-                        DocumentStatus.ACTIVE);
-            }
-            return signatureDocs.stream()
-                    .map(this::mapToDocumentResponseDto)
-                    .toList();
+        String trimmedResourceId = resourceId.trim();
+        return documentRepository.findByResourceTypeAndResourceIdAndStatus(resourceType, trimmedResourceId, DocumentStatus.ACTIVE)
+                .stream()
+                .filter(doc -> isAuthorizedForResourceDocument(doc, currentUser, isCaptain))
+                .map(this::mapToDocumentResponseDto)
+                .toList();
+    }
+
+    private boolean isAuthorizedForResourceDocument(Document doc, String currentUser, boolean isCaptain) {
+        if (doc.getUploadedBy() != null && doc.getUploadedBy().equalsIgnoreCase(currentUser)) {
+            return true;
+        }
+        return isCaptain && doc.getDocumentCategory() == DocumentCategory.OWNER_SIGNATURE;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DocumentResponseDto> getDocumentsByResourceFilter(DocumentFilterRequestDto filterDto, String currentUser, boolean isCaptain) {
+        if (!StringUtils.hasText(currentUser) || "ANONYMOUS".equalsIgnoreCase(currentUser)) {
+            throw new AccessDeniedException("Authentication is required to access your documents");
         }
 
-        // Keep everything as it is for regular users (owner-scoped)
-        List<Document> documents;
-        if (filterDto.getDocumentCategory() != null) {
-            log.info("Fetching documents for user: {}, resource: {}/{}, category: {}",
-                    currentUser, filterDto.getResourceType(), filterDto.getResourceId(), filterDto.getDocumentCategory());
-            documents = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
-                    filterDto.getResourceType(),
-                    filterDto.getResourceId().trim(),
-                    filterDto.getDocumentCategory(),
-                    DocumentStatus.ACTIVE);
-        } else {
-            log.info("Fetching all documents for user: {}, resource: {}/{}",
-                    currentUser, filterDto.getResourceType(), filterDto.getResourceId());
-            documents = documentRepository.findByResourceTypeAndResourceIdAndStatus(
-                    filterDto.getResourceType(),
-                    filterDto.getResourceId().trim(),
-                    DocumentStatus.ACTIVE);
-        }
-
-        return documents.stream()
-                .filter(doc -> doc.getUploadedBy() != null && doc.getUploadedBy().equalsIgnoreCase(currentUser))
+        return fetchActiveDocumentsByFilter(filterDto).stream()
+                .filter(doc -> isAuthorizedForResourceDocument(doc, currentUser, isCaptain))
                 .map(this::mapToDocumentResponseDto)
                 .toList();
     }
@@ -407,7 +378,13 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     @Transactional(readOnly = true)
     public List<DocumentResponseDto> getDocumentsByResourceForAdmin(ResourceType resourceType, String resourceId) {
-        return documentRepository.findByResourceTypeAndResourceIdAndStatus(resourceType, resourceId, DocumentStatus.ACTIVE)
+        if (resourceType == null) {
+            throw new InvalidFileException("Resource type is required");
+        }
+        if (!StringUtils.hasText(resourceId)) {
+            throw new InvalidFileException("Resource ID is required and cannot be empty");
+        }
+        return documentRepository.findByResourceTypeAndResourceIdAndStatus(resourceType, resourceId.trim(), DocumentStatus.ACTIVE)
                 .stream()
                 .map(this::mapToDocumentResponseDto)
                 .toList();
@@ -416,6 +393,12 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     @Transactional(readOnly = true)
     public List<DocumentResponseDto> getDocumentsByResourceFilterForAdmin(DocumentFilterRequestDto filterDto) {
+        return fetchActiveDocumentsByFilter(filterDto).stream()
+                .map(this::mapToDocumentResponseDto)
+                .toList();
+    }
+
+    private List<Document> fetchActiveDocumentsByFilter(DocumentFilterRequestDto filterDto) {
         if (filterDto == null) {
             throw new InvalidFileException("Filter payload cannot be null");
         }
@@ -426,27 +409,23 @@ public class DocumentServiceImpl implements DocumentService {
             throw new InvalidFileException("Resource ID is required and cannot be empty");
         }
 
-        List<Document> documents;
+        String trimmedResourceId = filterDto.getResourceId().trim();
         if (filterDto.getDocumentCategory() != null) {
             log.info("Fetching documents for resource: {}/{}, category: {}",
-                    filterDto.getResourceType(), filterDto.getResourceId(), filterDto.getDocumentCategory());
-            documents = documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+                    filterDto.getResourceType(), trimmedResourceId, filterDto.getDocumentCategory());
+            return documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
                     filterDto.getResourceType(),
-                    filterDto.getResourceId().trim(),
+                    trimmedResourceId,
                     filterDto.getDocumentCategory(),
-                    DocumentStatus.ACTIVE);
-        } else {
-            log.info("Fetching all documents for resource: {}/{}",
-                    filterDto.getResourceType(), filterDto.getResourceId());
-            documents = documentRepository.findByResourceTypeAndResourceIdAndStatus(
-                    filterDto.getResourceType(),
-                    filterDto.getResourceId().trim(),
                     DocumentStatus.ACTIVE);
         }
 
-        return documents.stream()
-                .map(this::mapToDocumentResponseDto)
-                .toList();
+        log.info("Fetching all documents for resource: {}/{}",
+                filterDto.getResourceType(), trimmedResourceId);
+        return documentRepository.findByResourceTypeAndResourceIdAndStatus(
+                filterDto.getResourceType(),
+                trimmedResourceId,
+                DocumentStatus.ACTIVE);
     }
 
     @Override
@@ -525,7 +504,10 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     @Transactional(readOnly = true)
     public List<DocumentResponseDto> getDocumentsByResourceIdForAdmin(String resourceId) {
-        return documentRepository.findByResourceIdAndStatus(resourceId, DocumentStatus.ACTIVE)
+        if (!StringUtils.hasText(resourceId)) {
+            throw new InvalidFileException("Resource ID is required and cannot be empty");
+        }
+        return documentRepository.findByResourceIdAndStatus(resourceId.trim(), DocumentStatus.ACTIVE)
                 .stream()
                 .map(this::mapToDocumentResponseDto)
                 .toList();

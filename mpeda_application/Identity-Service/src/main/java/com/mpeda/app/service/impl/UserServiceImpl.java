@@ -72,6 +72,7 @@ public class UserServiceImpl implements UserService {
     private final EmailService emailService;
     private final VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
     private final DeletedUserRepository deletedUserRepository;
+    private final HarbourLookupService harbourLookupService;
 
     @Override
     @Transactional
@@ -315,7 +316,7 @@ public class UserServiceImpl implements UserService {
                 refreshToken,
                 "Bearer",
                 jwtService.getJwtExpirationSeconds(),
-                userMapper.toResponseDto(user)
+                HarbourLookupService.enrich(userMapper.toResponseDto(user), harbourLookupService)
         );
     }
 
@@ -351,7 +352,7 @@ public class UserServiceImpl implements UserService {
                 newRefreshToken,
                 "Bearer",
                 jwtService.getJwtExpirationSeconds(),
-                userMapper.toResponseDto(user)
+                HarbourLookupService.enrich(userMapper.toResponseDto(user), harbourLookupService)
         );
     }
 
@@ -415,7 +416,7 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findByUserIdOrEmailOrMobileNumber(userIdentifier, userIdentifier, userIdentifier)
                 .orElseThrow(() -> new ResourceNotFoundException("User profile not found for identifier: " + userIdentifier));
 
-        return userMapper.toResponseDto(user);
+        return HarbourLookupService.enrich(userMapper.toResponseDto(user), harbourLookupService);
     }
 
     @Override
@@ -438,7 +439,7 @@ public class UserServiceImpl implements UserService {
 
         User updatedUser = userRepository.save(user);
         log.info("Profile updated successfully for user ID: {}", updatedUser.getUserId());
-        return userMapper.toResponseDto(updatedUser);
+        return HarbourLookupService.enrich(userMapper.toResponseDto(updatedUser), harbourLookupService);
     }
 
     @Override
@@ -522,9 +523,11 @@ public class UserServiceImpl implements UserService {
             return List.of();
         }
 
-        return userRepository.findByUserIdInOrderByCreatedAtDesc(captainUserIds).stream()
-                .map(userMapper::toResponseDto)
-                .toList();
+        return HarbourLookupService.enrichAll(
+                userRepository.findByUserIdInOrderByCreatedAtDesc(captainUserIds).stream()
+                        .map(userMapper::toResponseDto)
+                        .toList(),
+                harbourLookupService);
     }
 
     @Override
@@ -595,7 +598,7 @@ public class UserServiceImpl implements UserService {
 
         User updatedCaptain = userRepository.save(captain);
         log.info("Captain {} updated successfully by Vessel Operator {}", updatedCaptain.getUserId(), owner.getUserId());
-        return userMapper.toResponseDto(updatedCaptain);
+        return HarbourLookupService.enrich(userMapper.toResponseDto(updatedCaptain), harbourLookupService);
     }
 
     @Override

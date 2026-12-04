@@ -24,21 +24,26 @@ public class UserManagementServiceImpl implements UserManagementService {
 
     private final UserRepository userRepository;
     private final UserMapper userMapper;
+    private final HarbourLookupService harbourLookupService;
 
     @Override
     @Transactional(readOnly = true)
     public Page<UserResponseDto> getPendingUsers(Pageable pageable) {
         log.info("Fetching pending users page: {}, size: {}", pageable.getPageNumber(), pageable.getPageSize());
-        return userRepository.findByStatus(UserStatus.PENDING, pageable)
-                .map(userMapper::toResponseDto);
+        return HarbourLookupService.enrichPage(
+                userRepository.findByStatus(UserStatus.PENDING, pageable)
+                        .map(userMapper::toResponseDto),
+                harbourLookupService);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<UserResponseDto> getUsersByStatus(UserStatus status, Pageable pageable) {
         log.info("Fetching users with status: {}, page: {}, size: {}", status, pageable.getPageNumber(), pageable.getPageSize());
-        return userRepository.findByStatus(status, pageable)
-                .map(userMapper::toResponseDto);
+        return HarbourLookupService.enrichPage(
+                userRepository.findByStatus(status, pageable)
+                        .map(userMapper::toResponseDto),
+                harbourLookupService);
     }
 
     @Override
@@ -47,7 +52,7 @@ public class UserManagementServiceImpl implements UserManagementService {
         log.info("Fetching user details for ID: {}", id);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + id));
-        return userMapper.toResponseDto(user);
+        return HarbourLookupService.enrich(userMapper.toResponseDto(user), harbourLookupService);
     }
 
     @Override
@@ -77,6 +82,6 @@ public class UserManagementServiceImpl implements UserManagementService {
         User savedUser = userRepository.save(user);
         log.info("User ID: {} ({}) successfully updated to status: {}", savedUser.getId(), savedUser.getUserId(), savedUser.getStatus());
 
-        return userMapper.toResponseDto(savedUser);
+        return HarbourLookupService.enrich(userMapper.toResponseDto(savedUser), harbourLookupService);
     }
 }

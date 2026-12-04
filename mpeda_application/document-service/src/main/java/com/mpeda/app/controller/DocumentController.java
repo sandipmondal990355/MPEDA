@@ -159,10 +159,10 @@ public class DocumentController {
         }
 
         @GetMapping("/resource/{resourceType}/{resourceId}")
-        @Operation(summary = "Get all documents for a specific resource uploaded by caller [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped to caller's uploads)\n\nFetches all active documents linked to a resource uploaded by the authenticated user.")
+        @Operation(summary = "Get all documents for a specific resource [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active documents for the resource; `CAPTAIN` receives their own uploads plus `OWNER_SIGNATURE` documents for the resource; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource by `resourceType` and `resourceId`.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
-                        @ApiResponse(responseCode = "400", description = "Bad Request: Invalid resourceType enum value"),
+                        @ApiResponse(responseCode = "400", description = "Bad Request: Invalid resourceType enum value or empty resourceId"),
                         @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResource(
@@ -170,14 +170,19 @@ public class DocumentController {
 
                         @Parameter(description = "* [REQUIRED] Resource ID (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
 
-                List<DocumentResponseDto> response = documentService.getDocumentsByResource(resourceType, resourceId,
-                                getAuthenticatedUser());
+                List<DocumentResponseDto> response;
+                if (isAdminOrOfficer()) {
+                        response = documentService.getDocumentsByResourceForAdmin(resourceType, resourceId);
+                } else {
+                        response = documentService.getDocumentsByResource(resourceType, resourceId,
+                                        getAuthenticatedUser(), isCaptain());
+                }
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
                                 .success("Documents fetched successfully", response));
         }
 
         @PostMapping({ "/resource/filter" })
-        @Operation(summary = "Get all documents for a specific resource with optional category filter [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (regular users are owner-scoped; `CAPTAIN` retrieves `OWNER_SIGNATURE` documents for the requested `resourceId`)\n\nFetches active documents linked to a resource via JSON payload. `resourceType` and `resourceId` are mandatory; `documentCategory` is optional. If category is omitted, returns all documents owned by the caller for this resource. **Role Behavior:** Regular authenticated stakeholders receive only their own uploaded documents; if caller holds role `CAPTAIN`, `OWNER_SIGNATURE` documents for the specified `resourceId` are returned.")
+        @Operation(summary = "Get all documents for a specific resource with optional category filter [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active matching documents; `CAPTAIN` receives their own uploads plus `OWNER_SIGNATURE` documents matching the filter; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource via JSON payload. `resourceType` and `resourceId` are mandatory; `documentCategory` is optional. If category is omitted, returns all matching documents accessible to the caller for this resource.")
         @io.swagger.v3.oas.annotations.parameters.RequestBody(
                         description = "Filter payload (* indicates mandatory fields: resourceType, resourceId)",
                         required = true,
@@ -218,8 +223,13 @@ public class DocumentController {
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResourceFilter(
                         @Valid @RequestBody DocumentFilterRequestDto filterDto) {
 
-                List<DocumentResponseDto> response = documentService.getDocumentsByResourceFilter(filterDto,
-                                getAuthenticatedUser(), isCaptain());
+                List<DocumentResponseDto> response;
+                if (isAdminOrOfficer()) {
+                        response = documentService.getDocumentsByResourceFilterForAdmin(filterDto);
+                } else {
+                        response = documentService.getDocumentsByResourceFilter(filterDto,
+                                        getAuthenticatedUser(), isCaptain());
+                }
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
                                 .success("Documents fetched successfully", response));
         }
@@ -317,14 +327,31 @@ public class DocumentController {
         }
 
         private boolean isCaptain() {
+                return hasAnyRole("CAPTAIN");
+        }
+
+        private boolean isAdminOrOfficer() {
+                return hasAnyRole("SUPER_ADMIN", "ADMIN", "MPEDA_OFFICER");
+        }
+
+        private boolean hasAnyRole(String... roleNames) {
                 org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder
                                 .getContext().getAuthentication();
                 if (auth == null || !auth.isAuthenticated()) {
                         return false;
                 }
-                return auth.getAuthorities().stream()
-                                .anyMatch(a -> "ROLE_CAPTAIN".equalsIgnoreCase(a.getAuthority())
-                                                || "CAPTAIN".equalsIgnoreCase(a.getAuthority()));
+                for (org.springframework.security.core.GrantedAuthority authority : auth.getAuthorities()) {
+                        String granted = authority.getAuthority();
+                        if (granted == null) {
+                                continue;
+                        }
+                        for (String role : roleNames) {
+                                if (role.equalsIgnoreCase(granted) || ("ROLE_" + role).equalsIgnoreCase(granted)) {
+                                        return true;
+                                }
+                        }
+                }
+                return false;
         }
 
         @GetMapping("/resource/{resourceId}")
