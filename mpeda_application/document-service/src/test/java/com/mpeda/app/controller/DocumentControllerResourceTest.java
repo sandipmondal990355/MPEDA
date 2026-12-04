@@ -129,6 +129,31 @@ class DocumentControllerResourceTest {
         verifyNoMoreInteractions(documentService);
     }
 
+    @Test
+    void getDocumentById_captainDelegatesWithIsCaptainTrue() {
+        authenticate("CAP-001", "ROLE_CAPTAIN");
+        UUID docId = UUID.randomUUID();
+        when(documentService.getDocumentById(docId, "CAP-001", true))
+                .thenReturn(DocumentResponseDto.builder().id(docId).build());
+
+        documentController.getDocumentById(docId);
+
+        verify(documentService).getDocumentById(docId, "CAP-001", true);
+        verifyNoMoreInteractions(documentService);
+    }
+
+    @Test
+    void getDocumentVersions_captainDelegatesWithIsCaptainTrue() {
+        authenticate("CAP-001", "ROLE_CAPTAIN");
+        UUID docId = UUID.randomUUID();
+        when(documentService.getDocumentVersions(docId, "CAP-001", true)).thenReturn(List.of());
+
+        documentController.getDocumentVersions(docId);
+
+        verify(documentService).getDocumentVersions(docId, "CAP-001", true);
+        verifyNoMoreInteractions(documentService);
+    }
+
     private void authenticate(String userId, String role) {
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 userId, null, List.of(new SimpleGrantedAuthority(role)));

@@ -275,10 +275,10 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
-    public DocumentResponseDto getDocumentById(UUID documentId, String currentUser) {
+    public DocumentResponseDto getDocumentById(UUID documentId, String currentUser, boolean isCaptain) {
         Document document = documentRepository.findByIdAndStatus(documentId, DocumentStatus.ACTIVE)
                 .orElseThrow(() -> new DocumentNotFoundException("Active document not found with ID: " + documentId));
-        validateOwnership(document, currentUser);
+        validateReadAccess(document, currentUser, isCaptain);
         return mapToDocumentResponseDto(document);
     }
 
@@ -307,7 +307,11 @@ public class DocumentServiceImpl implements DocumentService {
         if (doc.getUploadedBy() != null && doc.getUploadedBy().equalsIgnoreCase(currentUser)) {
             return true;
         }
-        return isCaptain && doc.getDocumentCategory() == DocumentCategory.OWNER_SIGNATURE;
+        if (!isCaptain) {
+            return false;
+        }
+        return doc.getResourceType() == ResourceType.VESSEL_SERVICE
+                || doc.getDocumentCategory() == DocumentCategory.OWNER_SIGNATURE;
     }
 
     @Override
@@ -325,10 +329,10 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser) {
+    public List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser, boolean isCaptain) {
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new DocumentNotFoundException("Document not found with ID: " + documentId));
-        validateOwnership(document, currentUser);
+        validateReadAccess(document, currentUser, isCaptain);
 
         return documentVersionRepository.findByDocumentIdOrderByVersionNumberDesc(documentId)
                 .stream()
@@ -350,10 +354,10 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     @Transactional(readOnly = true)
-    public ResponseInputStream<GetObjectResponse> downloadDocumentStream(UUID documentId, Integer versionNumber, String currentUser) {
+    public ResponseInputStream<GetObjectResponse> downloadDocumentStream(UUID documentId, Integer versionNumber, String currentUser, boolean isCaptain) {
         Document document = documentRepository.findById(documentId)
                 .orElseThrow(() -> new DocumentNotFoundException("Document not found with ID: " + documentId));
-        validateOwnership(document, currentUser);
+        validateReadAccess(document, currentUser, isCaptain);
 
         if (versionNumber == null || versionNumber.equals(document.getCurrentVersion())) {
             return s3StorageService.downloadFileStream(document.getObjectKey(), null);
@@ -492,8 +496,17 @@ public class DocumentServiceImpl implements DocumentService {
         log.info("Successfully hard deleted document {} and all its versions from S3 and DB", documentId);
     }
 
+    private void validateReadAccess(Document document, String currentUser, boolean isCaptain) {
+        if (currentUser == null || currentUser.isBlank() || "ANONYMOUS".equalsIgnoreCase(currentUser)) {
+            throw new AccessDeniedException("Authentication is required to access this document");
+        }
+        if (document.getUploadedBy() != null && !isAuthorizedForResourceDocument(document, currentUser, isCaptain)) {
+            throw new AccessDeniedException("You are not authorized to access this document");
+        }
+    }
+
     private void validateOwnership(Document document, String currentUser) {
-        if (currentUser == null || currentUser.isBlank()) {
+        if (currentUser == null || currentUser.isBlank() || "ANONYMOUS".equalsIgnoreCase(currentUser)) {
             throw new AccessDeniedException("Authentication is required to access this document");
         }
         if (document.getUploadedBy() != null && !document.getUploadedBy().equalsIgnoreCase(currentUser)) {
