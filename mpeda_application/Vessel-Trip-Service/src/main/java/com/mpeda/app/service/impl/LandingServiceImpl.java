@@ -8,6 +8,7 @@ import com.mpeda.app.dto.TodayCountResponse;
 import com.mpeda.app.dto.client.HarbourDto;
 import com.mpeda.app.dto.client.VesselDto;
 import com.mpeda.app.entity.Trip;
+import com.mpeda.app.enums.ArrivalScheduleStatus;
 import com.mpeda.app.enums.TripStatus;
 import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.repository.TripRepository;
@@ -16,7 +17,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +27,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +40,7 @@ public class LandingServiceImpl implements LandingService {
 
     /** A trip has "landed" once arrival is recorded; cancelled/active trips never count. */
     private static final List<TripStatus> LANDED_STATUSES = List.of(TripStatus.ARRIVED, TripStatus.CLOSED);
+    private static final DateTimeFormatter ARRIVAL_TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
     private final TripRepository tripRepository;
     private final MasterDataClient masterDataClient;
@@ -74,9 +79,16 @@ public class LandingServiceImpl implements LandingService {
         // 2. "Today" = the calendar day in the business timezone, not the server's UTC day
         DayWindow window = currentDayWindow();
 
-        // 3. Trips that arrived today from this port (total count comes from the same query)
-        Page<Trip> page = tripRepository.findLandings(harbour.getId(), window.from(), window.to(), LANDED_STATUSES,
-                PageUtils.cap(pageable));
+        // 3. Trips that arrived today or are ACTIVE & expected today from this port
+        Pageable capped = PageUtils.cap(pageable);
+        Pageable unsortedPageable = PageRequest.of(capped.getPageNumber(), capped.getPageSize());
+        Sort.Order arrivalOrder = pageable.getSort().getOrderFor("arrivalAt");
+        boolean descending = arrivalOrder != null && arrivalOrder.isDescending();
+        Page<Trip> page = descending
+                ? tripRepository.findLandingsOrderByTimeDesc(harbour.getId(), window.from(), window.to(),
+                        LANDED_STATUSES, TripStatus.ACTIVE, unsortedPageable)
+                : tripRepository.findLandingsOrderByTimeAsc(harbour.getId(), window.from(), window.to(),
+                        LANDED_STATUSES, TripStatus.ACTIVE, unsortedPageable);
 
         // 4. Enrich: one Master-Data lookup per distinct vessel on this page (captain name is stored on the trip)
         Map<UUID, Optional<VesselDto>> vessels = new HashMap<>();
@@ -98,6 +110,8 @@ public class LandingServiceImpl implements LandingService {
                 .departureAt(t.getDepartureAt())
                 .arrivalAt(t.getArrivalAt())
                 .expectedReturnAt(t.getExpectedReturnAt())
+                .arrivalTime(formatArrivalTime(t))
+                .arrivalStatus(resolveArrivalStatus(t))
                 .build());
 
         return HomePortLandingResponse.builder()
@@ -134,6 +148,24 @@ public class LandingServiceImpl implements LandingService {
         OffsetDateTime from = today.atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime to = today.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
         return new DayWindow(today, from, to);
+    }
+
+    private String formatArrivalTime(Trip trip) {
+        OffsetDateTime effective = trip.getArrivalAt() != null ? trip.getArrivalAt() : trip.getExpectedReturnAt();
+        if (effective == null) {
+            return null;
+        }
+        return effective.atZoneSameInstant(ZoneId.of(timezone)).format(ARRIVAL_TIME_FORMAT);
+    }
+
+    private ArrivalScheduleStatus resolveArrivalStatus(Trip trip) {
+        if (trip.getStatus() == TripStatus.ACTIVE || trip.getArrivalAt() == null) {
+            return ArrivalScheduleStatus.SCHEDULED;
+        }
+        if (trip.getExpectedReturnAt() != null && trip.getArrivalAt().isAfter(trip.getExpectedReturnAt())) {
+            return ArrivalScheduleStatus.DELAYED;
+        }
+        return ArrivalScheduleStatus.ON_TIME;
     }
 
     private record DayWindow(LocalDate date, OffsetDateTime from, OffsetDateTime to) {

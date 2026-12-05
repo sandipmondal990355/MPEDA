@@ -591,9 +591,10 @@ public class TripController {
     @Operation(
             summary = "Get today's landings for a home port [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Returns trips that have landed (`ARRIVED` or `CLOSED`) today in the configured business timezone \
-                    (`Asia/Kolkata`) for a specified home port, sorted by `arrivalAt` descending and enriched with \
-                    vessel metadata from Master-Data-Service.
+                    Returns trips that have landed (`ARRIVED` or `CLOSED`) today or are `ACTIVE` with `expectedReturnAt` \
+                    today in the configured business timezone (`Asia/Kolkata`) for a specified home port, sorted by \
+                    landing/expected arrival time (earliest first by default) and enriched with vessel metadata from \
+                    Master-Data-Service.
 
                     **Conditional Parameters:** At least one of `homePortId` or `homePortName` must be provided \
                     (`homePortId` takes precedence if both are supplied).
@@ -636,9 +637,11 @@ public class TripController {
             @Parameter(description = "Zero-based page index (minimum 0)", example = "0")
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @Parameter(description = "Page size (1 to 100)", example = "20")
-            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
+            @Parameter(description = "Sort direction by arrival time (ASC = earliest first, DESC = latest first)", example = "ASC")
+            @RequestParam(defaultValue = "ASC") Sort.Direction sortDir) {
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "arrivalAt"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by(sortDir, "arrivalAt"));
         return ResponseEntity.ok(landingService.getTodaysLandings(homePortId, homePortName, pageable));
     }
 
