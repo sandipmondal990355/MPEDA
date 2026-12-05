@@ -1,5 +1,6 @@
 package com.mpeda.app.dto;
 
+import com.mpeda.app.enums.ArrivalScheduleStatus;
 import com.mpeda.app.enums.TripStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -46,4 +47,9 @@ public class LandingTripDto {
     private OffsetDateTime arrivalAt;
     @Schema(description = "Expected return timestamp declared at departure", example = "2026-10-17T18:00:00Z")
     private OffsetDateTime expectedReturnAt;
+
+    @Schema(description = "Formatted arrival time (HH:mm) in the configured business timezone (uses expectedReturnAt when SCHEDULED)", example = "14:30")
+    private String arrivalTime;
+    @Schema(description = "Arrival schedule status calculated from trip status, arrivalAt, and expectedReturnAt", example = "ON_TIME")
+    private ArrivalScheduleStatus arrivalStatus;
 }

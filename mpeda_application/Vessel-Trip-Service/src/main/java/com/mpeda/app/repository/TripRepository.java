@@ -60,19 +60,45 @@ public interface TripRepository extends JpaRepository<Trip, UUID> {
                                           @Param("from") OffsetDateTime from,
                                           @Param("to") OffsetDateTime to);
 
-    /** Trips that arrived in [from, to) from the given departure (home) port. */
+    /**
+     * Trips for the given departure (home) port that either landed in [from, to)
+     * or are ACTIVE with expectedReturnAt in [from, to), ordered earliest-first by landing time.
+     */
     @Query("""
            select t from Trip t
            where t.departurePortId = :portId
-             and t.arrivalAt >= :from
-             and t.arrivalAt < :to
-             and t.status in :statuses
+             and (
+                  (t.status in :landedStatuses and t.arrivalAt >= :from and t.arrivalAt < :to)
+               or (t.status = :scheduledStatus and t.expectedReturnAt >= :from and t.expectedReturnAt < :to)
+             )
+           order by coalesce(t.arrivalAt, t.expectedReturnAt) asc
            """)
-    Page<Trip> findLandings(@Param("portId") UUID portId,
-                            @Param("from") OffsetDateTime from,
-                            @Param("to") OffsetDateTime to,
-                            @Param("statuses") Collection<TripStatus> statuses,
-                            Pageable pageable);
+    Page<Trip> findLandingsOrderByTimeAsc(@Param("portId") UUID portId,
+                                          @Param("from") OffsetDateTime from,
+                                          @Param("to") OffsetDateTime to,
+                                          @Param("landedStatuses") Collection<TripStatus> landedStatuses,
+                                          @Param("scheduledStatus") TripStatus scheduledStatus,
+                                          Pageable pageable);
+
+    /**
+     * Trips for the given departure (home) port that either landed in [from, to)
+     * or are ACTIVE with expectedReturnAt in [from, to), ordered latest-first by landing time.
+     */
+    @Query("""
+           select t from Trip t
+           where t.departurePortId = :portId
+             and (
+                  (t.status in :landedStatuses and t.arrivalAt >= :from and t.arrivalAt < :to)
+               or (t.status = :scheduledStatus and t.expectedReturnAt >= :from and t.expectedReturnAt < :to)
+             )
+           order by coalesce(t.arrivalAt, t.expectedReturnAt) desc
+           """)
+    Page<Trip> findLandingsOrderByTimeDesc(@Param("portId") UUID portId,
+                                           @Param("from") OffsetDateTime from,
+                                           @Param("to") OffsetDateTime to,
+                                           @Param("landedStatuses") Collection<TripStatus> landedStatuses,
+                                           @Param("scheduledStatus") TripStatus scheduledStatus,
+                                           Pageable pageable);
 
     @Query("""
            select t from Trip t
