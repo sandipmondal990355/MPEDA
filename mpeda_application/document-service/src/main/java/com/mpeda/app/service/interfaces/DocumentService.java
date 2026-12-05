@@ -29,7 +29,11 @@ public interface DocumentService {
     DocumentResponseDto updateDocumentVersion(UUID documentId, MultipartFile file, String remarks, String documentNumber, String uploadedBy);
 
     // --- User scoped operations (Enforces ownership check: uploadedBy == currentUser) ---
-    DocumentResponseDto getDocumentById(UUID documentId, String currentUser);
+    DocumentResponseDto getDocumentById(UUID documentId, String currentUser, boolean isCaptain);
+
+    default DocumentResponseDto getDocumentById(UUID documentId, String currentUser) {
+        return getDocumentById(documentId, currentUser, false);
+    }
 
     List<DocumentResponseDto> getDocumentsByResource(ResourceType resourceType, String resourceId, String currentUser, boolean isCaptain);
 
@@ -45,11 +49,19 @@ public interface DocumentService {
 
     List<DocumentResponseDto> getCaptainSignatureDocumentsByResourceId(String resourceId);
 
-    List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser);
+    List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser, boolean isCaptain);
+
+    default List<DocumentVersionResponseDto> getDocumentVersions(UUID documentId, String currentUser) {
+        return getDocumentVersions(documentId, currentUser, false);
+    }
 
     void deleteDocument(UUID documentId, String currentUser);
 
-    ResponseInputStream<GetObjectResponse> downloadDocumentStream(UUID documentId, Integer versionNumber, String currentUser);
+    ResponseInputStream<GetObjectResponse> downloadDocumentStream(UUID documentId, Integer versionNumber, String currentUser, boolean isCaptain);
+
+    default ResponseInputStream<GetObjectResponse> downloadDocumentStream(UUID documentId, Integer versionNumber, String currentUser) {
+        return downloadDocumentStream(documentId, versionNumber, currentUser, false);
+    }
 
     // --- Admin / Officer operations (Bypasses ownership check for MPEDA_OFFICER / ADMIN) ---
     DocumentResponseDto getDocumentByIdForAdmin(UUID documentId);

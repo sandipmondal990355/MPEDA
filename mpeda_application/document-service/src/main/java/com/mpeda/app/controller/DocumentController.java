@@ -143,7 +143,7 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}")
-        @Operation(summary = "Get document metadata by ID [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nRetrieves metadata along with freshly generated AWS S3 pre-signed URLs for inline viewing and attachment downloading.")
+        @Operation(summary = "Get document metadata by ID [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`CAPTAIN` can also read `VESSEL_SERVICE` and `OWNER_SIGNATURE` documents; other stakeholders are owner-scoped to their own uploads)\n\nRetrieves metadata along with freshly generated AWS S3 pre-signed URLs for inline viewing and attachment downloading.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Document fetched successfully (wrapped in ApiResponse<DocumentResponseDto>)"),
                         @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
@@ -153,13 +153,13 @@ public class DocumentController {
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<DocumentResponseDto>> getDocumentById(
                         @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
-                DocumentResponseDto response = documentService.getDocumentById(id, getAuthenticatedUser());
+                DocumentResponseDto response = documentService.getDocumentById(id, getAuthenticatedUser(), isCaptain());
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse.success("Document fetched successfully",
                                 response));
         }
 
         @GetMapping("/resource/{resourceType}/{resourceId}")
-        @Operation(summary = "Get all documents for a specific resource [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active documents for the resource; `CAPTAIN` receives their own uploads plus `OWNER_SIGNATURE` documents for the resource; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource by `resourceType` and `resourceId`.")
+        @Operation(summary = "Get all documents for a specific resource [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active documents for the resource; `CAPTAIN` receives their own uploads plus all active `VESSEL_SERVICE` documents and `OWNER_SIGNATURE` documents for the resource; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource by `resourceType` and `resourceId`.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
                         @ApiResponse(responseCode = "400", description = "Bad Request: Invalid resourceType enum value or empty resourceId"),
@@ -182,7 +182,7 @@ public class DocumentController {
         }
 
         @PostMapping({ "/resource/filter" })
-        @Operation(summary = "Get all documents for a specific resource with optional category filter [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active matching documents; `CAPTAIN` receives their own uploads plus `OWNER_SIGNATURE` documents matching the filter; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource via JSON payload. `resourceType` and `resourceId` are mandatory; `documentCategory` is optional. If category is omitted, returns all matching documents accessible to the caller for this resource.")
+        @Operation(summary = "Get all documents for a specific resource with optional category filter [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active matching documents; `CAPTAIN` receives their own uploads plus all active `VESSEL_SERVICE` documents and `OWNER_SIGNATURE` documents matching the filter; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource via JSON payload. `resourceType` and `resourceId` are mandatory; `documentCategory` is optional. If category is omitted, returns all matching documents accessible to the caller for this resource.")
         @io.swagger.v3.oas.annotations.parameters.RequestBody(
                         description = "Filter payload (* indicates mandatory fields: resourceType, resourceId)",
                         required = true,
@@ -235,7 +235,7 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}/versions")
-        @Operation(summary = "Get version history / audit trail for a document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nReturns complete audit trail of all historical versions uploaded for this document.")
+        @Operation(summary = "Get version history / audit trail for a document [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`CAPTAIN` can also view version history for `VESSEL_SERVICE` and `OWNER_SIGNATURE` documents; other stakeholders are owner-scoped to their own uploads)\n\nReturns complete audit trail of all historical versions uploaded for this document.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Version history fetched successfully (wrapped in ApiResponse<List<DocumentVersionResponseDto>>)"),
                         @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
@@ -246,7 +246,7 @@ public class DocumentController {
                         @Parameter(description = "* [REQUIRED] Document UUID", required = true, example = "3fa85f64-5717-4562-b3fc-2c963f66afa6") @PathVariable("id") UUID id) {
 
                 List<DocumentVersionResponseDto> response = documentService.getDocumentVersions(id,
-                                getAuthenticatedUser());
+                                getAuthenticatedUser(), isCaptain());
                 return ResponseEntity.ok(com.mpeda.app.dto.response.ApiResponse
                                 .success("Document versions fetched successfully", response));
         }
@@ -286,7 +286,7 @@ public class DocumentController {
         }
 
         @GetMapping("/{id}/download")
-        @Operation(summary = "Stream raw document file bytes directly [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (owner-scoped: `uploadedBy` must match caller)\n\nDirectly streams the raw file bytes from S3.")
+        @Operation(summary = "Stream raw document file bytes directly [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`CAPTAIN` can also download `VESSEL_SERVICE` and `OWNER_SIGNATURE` documents; other stakeholders are owner-scoped to their own uploads)\n\nDirectly streams the raw file bytes from S3.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "File binary stream", content = @Content(mediaType = "application/octet-stream")),
                         @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
@@ -299,7 +299,7 @@ public class DocumentController {
                         @Parameter(description = "[OPTIONAL] Version number. If omitted, streams the latest version.", example = "1") @RequestParam(value = "version", required = false) Integer versionNumber) {
 
                 ResponseInputStream<GetObjectResponse> s3Stream = documentService.downloadDocumentStream(id,
-                                versionNumber, getAuthenticatedUser());
+                                versionNumber, getAuthenticatedUser(), isCaptain());
                 GetObjectResponse s3Metadata = s3Stream.response();
 
                 String contentType = s3Metadata.contentType() != null ? s3Metadata.contentType()

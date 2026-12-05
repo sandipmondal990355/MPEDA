@@ -19,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.springframework.security.access.AccessDeniedException;
 
 @ExtendWith(MockitoExtension.class)
 class DocumentServiceResourceTest {
@@ -57,6 +59,14 @@ class DocumentServiceResourceTest {
                 .thenReturn("https://s3.example/view/sig.png");
         lenient().when(s3StorageService.generatePresignedDownloadUrl("VESSEL_SERVICE/sig.png", "sig.png", null))
                 .thenReturn("https://s3.example/download/sig.png");
+        lenient().when(s3StorageService.generatePresignedViewUrl("VESSEL_SERVICE/photo.jpg", null))
+                .thenReturn("https://s3.example/view/photo.jpg");
+        lenient().when(s3StorageService.generatePresignedDownloadUrl("VESSEL_SERVICE/photo.jpg", "photo.jpg", null))
+                .thenReturn("https://s3.example/download/photo.jpg");
+        lenient().when(s3StorageService.generatePresignedViewUrl("IDENTITY_SERVICE/aadhaar.pdf", null))
+                .thenReturn("https://s3.example/view/aadhaar.pdf");
+        lenient().when(s3StorageService.generatePresignedDownloadUrl("IDENTITY_SERVICE/aadhaar.pdf", "aadhaar.pdf", null))
+                .thenReturn("https://s3.example/download/aadhaar.pdf");
     }
 
     @Test
@@ -95,16 +105,37 @@ class DocumentServiceResourceTest {
     }
 
     @Test
-    void getDocumentsByResource_captainGetsOwnerSignatureAndOwnUploads() {
-        Document ownerRc = buildDoc("VESSEL_SERVICE/rc.pdf", "rc.pdf", DocumentCategory.REGISTRATION_CERTIFICATE, "VO-001");
-        Document ownerSig = buildDoc("VESSEL_SERVICE/sig.png", "sig.png", DocumentCategory.OWNER_SIGNATURE, "VO-001");
+    void getDocumentsByResource_captainGetsAllVesselServiceDocumentsUploadedByOwner() {
+        Document ownerRc = buildDoc("VESSEL_SERVICE/rc.pdf", "rc.pdf", DocumentCategory.REGISTRATION_CERTIFICATE, "MPEDA-VO-2026-68793");
+        Document ownerPhoto = buildDoc("VESSEL_SERVICE/photo.jpg", "photo.jpg", DocumentCategory.VESSEL_PHOTO, "MPEDA-VO-2026-68793");
 
         when(documentRepository.findByResourceTypeAndResourceIdAndStatus(
                 ResourceType.VESSEL_SERVICE, VESSEL_ID, DocumentStatus.ACTIVE))
-                .thenReturn(List.of(ownerRc, ownerSig));
+                .thenReturn(List.of(ownerRc, ownerPhoto));
 
         List<DocumentResponseDto> result = documentService.getDocumentsByResource(
-                ResourceType.VESSEL_SERVICE, VESSEL_ID, "CAP-001", true);
+                ResourceType.VESSEL_SERVICE, VESSEL_ID, "MPEDA-MOB-CP-2026-81195", true);
+
+        assertThat(result).hasSize(2);
+        assertThat(result).extracting(DocumentResponseDto::getDocumentCategory)
+                .containsExactly(DocumentCategory.REGISTRATION_CERTIFICATE, DocumentCategory.VESSEL_PHOTO);
+    }
+
+    @Test
+    void getDocumentsByResource_captainOnlyGetsOwnOrOwnerSignatureForNonVesselResources() {
+        Document otherIdentityDoc = buildDoc(
+                ResourceType.IDENTITY_SERVICE, "IDENTITY_SERVICE/aadhaar.pdf", "aadhaar.pdf",
+                DocumentCategory.IDENTITY_DOCUMENTS, "VO-001");
+        Document ownerSigDoc = buildDoc(
+                ResourceType.IDENTITY_SERVICE, "VESSEL_SERVICE/sig.png", "sig.png",
+                DocumentCategory.OWNER_SIGNATURE, "VO-001");
+
+        when(documentRepository.findByResourceTypeAndResourceIdAndStatus(
+                ResourceType.IDENTITY_SERVICE, "VO-001", DocumentStatus.ACTIVE))
+                .thenReturn(List.of(otherIdentityDoc, ownerSigDoc));
+
+        List<DocumentResponseDto> result = documentService.getDocumentsByResource(
+                ResourceType.IDENTITY_SERVICE, "VO-001", "CAP-001", true);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getDocumentCategory()).isEqualTo(DocumentCategory.OWNER_SIGNATURE);
@@ -137,7 +168,7 @@ class DocumentServiceResourceTest {
     }
 
     @Test
-    void getDocumentsByResourceFilter_captainWithCategoryFiltersRespectsCategoryAndOwnership() {
+    void getDocumentsByResourceFilter_captainGetsVesselServiceDocumentByCategory() {
         Document ownerRc = buildDoc("VESSEL_SERVICE/rc.pdf", "rc.pdf", DocumentCategory.REGISTRATION_CERTIFICATE, "VO-001");
         DocumentFilterRequestDto filterDto = DocumentFilterRequestDto.builder()
                 .resourceType(ResourceType.VESSEL_SERVICE)
@@ -151,10 +182,58 @@ class DocumentServiceResourceTest {
 
         List<DocumentResponseDto> result = documentService.getDocumentsByResourceFilter(filterDto, "CAP-001", true);
 
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getOriginalFileName()).isEqualTo("rc.pdf");
+    }
+
+    @Test
+    void getDocumentsByResourceFilter_captainCannotAccessOtherUsersIdentityDocuments() {
+        Document otherIdentityDoc = buildDoc(
+                ResourceType.IDENTITY_SERVICE, "IDENTITY_SERVICE/aadhaar.pdf", "aadhaar.pdf",
+                DocumentCategory.IDENTITY_DOCUMENTS, "VO-001");
+        DocumentFilterRequestDto filterDto = DocumentFilterRequestDto.builder()
+                .resourceType(ResourceType.IDENTITY_SERVICE)
+                .resourceId("VO-001")
+                .documentCategory(DocumentCategory.IDENTITY_DOCUMENTS)
+                .build();
+
+        when(documentRepository.findByResourceTypeAndResourceIdAndDocumentCategoryAndStatus(
+                ResourceType.IDENTITY_SERVICE, "VO-001", DocumentCategory.IDENTITY_DOCUMENTS, DocumentStatus.ACTIVE))
+                .thenReturn(List.of(otherIdentityDoc));
+
+        List<DocumentResponseDto> result = documentService.getDocumentsByResourceFilter(filterDto, "CAP-001", true);
+
         assertThat(result).isEmpty();
     }
 
+    @Test
+    void getDocumentById_captainCanReadVesselServiceDocumentUploadedByOwner() {
+        Document ownerRc = buildDoc("VESSEL_SERVICE/rc.pdf", "rc.pdf", DocumentCategory.REGISTRATION_CERTIFICATE, "VO-001");
+        when(documentRepository.findByIdAndStatus(ownerRc.getId(), DocumentStatus.ACTIVE))
+                .thenReturn(Optional.of(ownerRc));
+
+        DocumentResponseDto result = documentService.getDocumentById(ownerRc.getId(), "CAP-001", true);
+
+        assertThat(result.getOriginalFileName()).isEqualTo("rc.pdf");
+    }
+
+    @Test
+    void getDocumentById_captainDeniedOtherUsersIdentityDocument() {
+        Document otherIdentityDoc = buildDoc(
+                ResourceType.IDENTITY_SERVICE, "IDENTITY_SERVICE/aadhaar.pdf", "aadhaar.pdf",
+                DocumentCategory.IDENTITY_DOCUMENTS, "VO-001");
+        when(documentRepository.findByIdAndStatus(otherIdentityDoc.getId(), DocumentStatus.ACTIVE))
+                .thenReturn(Optional.of(otherIdentityDoc));
+
+        assertThatThrownBy(() -> documentService.getDocumentById(otherIdentityDoc.getId(), "CAP-001", true))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
     private Document buildDoc(String key, String fileName, DocumentCategory category, String uploadedBy) {
+        return buildDoc(ResourceType.VESSEL_SERVICE, key, fileName, category, uploadedBy);
+    }
+
+    private Document buildDoc(ResourceType resourceType, String key, String fileName, DocumentCategory category, String uploadedBy) {
         return Document.builder()
                 .id(UUID.randomUUID())
                 .originalFileName(fileName)
@@ -162,7 +241,7 @@ class DocumentServiceResourceTest {
                 .objectKey(key)
                 .contentType("application/pdf")
                 .fileSize(1024L)
-                .resourceType(ResourceType.VESSEL_SERVICE)
+                .resourceType(resourceType)
                 .resourceId(VESSEL_ID)
                 .documentCategory(category)
                 .currentVersion(1)
