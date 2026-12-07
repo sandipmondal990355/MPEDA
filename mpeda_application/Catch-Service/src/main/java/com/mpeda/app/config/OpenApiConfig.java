@@ -31,31 +31,28 @@ public class OpenApiConfig {
 
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
 
-    @Value("${openapi.server-url:/}")
-    private String primaryServerUrl = "/";
+    @Value("${openapi.server-url:/catch}")
+    private String primaryServerUrl = "/catch";
 
     @Bean
     public OpenAPI catchOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
                         .title("MPEDA Seafood Traceability - Catch-Service API")
-                        .description("""
-                                Enterprise REST APIs for managing MPEDA Catch Recording, Landings, Commercial Lots, Offline Sync, Traceability, and Catch Procurement Variance.
-
-                                ### Role-Based Access Control (RBAC)
-
-                                | Category | Enum | Values |
-                                | --- | --- | --- |
-                                | Mobile Roles | MobileRole | SUPER_ADMIN, ADMIN, VESSEL_OPERATOR, CAPTAIN, AGENT, EXPORTER, PROCESSING_UNIT |
-                                | Web Roles | WebRole | SUPER_ADMIN, MPEDA_OFFICER, OPERATOR |
-                                | User Statuses | UserStatus | PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE |
-                                | Stakeholder Roles | StakeholderType | VESSEL_OPERATOR, AGENT, EXPORTER, PROCESSING_UNIT, MPEDA_OFFICER |
-                                | Catch Status | CatchStatus | DRAFT, SUBMITTED, VALIDATED, ALLOCATED, CLOSED, REJECTED |
-                                | Landing Status | LandingStatus | OPEN, CLOSED, REJECTED |
-                                | Lot Status | LotStatus | CREATED, AVAILABLE, PARTIALLY_ALLOCATED, FULLY_ALLOCATED, CLOSED |
-                                | Procurement Status | ProcurementStatus | RESERVED, CONFIRMED, CANCELLED |
-                                | Sync Status | SyncStatus | APPLIED, DUPLICATE, REJECTED |
-                                """)
+                        .description("Enterprise REST APIs for managing MPEDA Catch Recording, Landings, Commercial Lots, " +
+                                "Offline Sync, Traceability, and Catch Procurement Variance.\n\n" +
+                                "### Role-Based Access Control (RBAC)\n\n" +
+                                "| Category | Enum | Values |\n" +
+                                "| --- | --- | --- |\n" +
+                                "| Mobile Roles | MobileRole | SUPER_ADMIN, ADMIN, VESSEL_OPERATOR, CAPTAIN, AGENT, EXPORTER, PROCESSING_UNIT |\n" +
+                                "| Web Roles | WebRole | SUPER_ADMIN, MPEDA_OFFICER, OPERATOR |\n" +
+                                "| User Statuses | UserStatus | PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE |\n" +
+                                "| Stakeholder Roles | StakeholderType | VESSEL_OPERATOR, AGENT, EXPORTER, PROCESSING_UNIT, MPEDA_OFFICER |\n" +
+                                "| Catch Status | CatchStatus | DRAFT, SUBMITTED, VALIDATED, ALLOCATED, CLOSED, REJECTED |\n" +
+                                "| Landing Status | LandingStatus | OPEN, CLOSED, REJECTED |\n" +
+                                "| Lot Status | LotStatus | CREATED, AVAILABLE, PARTIALLY_ALLOCATED, FULLY_ALLOCATED, CLOSED |\n" +
+                                "| Procurement Status | ProcurementStatus | RESERVED, CONFIRMED, CANCELLED |\n" +
+                                "| Sync Status | SyncStatus | APPLIED, DUPLICATE, REJECTED |")
                         .version("1.0.0")
                         .contact(new Contact()
                                 .name("MPEDA Support")
@@ -104,16 +101,16 @@ public class OpenApiConfig {
                 .url("/")
                 .description("Direct Service URL");
 
-        if ("/".equals(primaryServerUrl) || primaryServerUrl == null || primaryServerUrl.isBlank()) {
+        if ("/".equals(primaryServerUrl)) {
             return List.of(directServer, gatewayServer);
         }
-        if ("/catch".equals(primaryServerUrl)) {
+        if ("/catch".equals(primaryServerUrl) || primaryServerUrl == null || primaryServerUrl.isBlank()) {
             return List.of(gatewayServer, directServer);
         }
         return List.of(
                 new Server().url(primaryServerUrl).description("Configured Service URL"),
-                directServer,
-                gatewayServer
+                gatewayServer,
+                directServer
         );
     }
 
