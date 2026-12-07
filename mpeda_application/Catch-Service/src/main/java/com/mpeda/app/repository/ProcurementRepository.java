@@ -81,4 +81,22 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
               and p.lockedUntil <= :now
             """)
     int expireAllStaleReservations(@Param("now") OffsetDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Procurement p
+            set p.status = com.mpeda.app.enums.ProcurementStatus.CONFIRMED,
+                p.lockedAt = null,
+                p.lockedUntil = null,
+                p.confirmedAt = :now,
+                p.updatedAt = :now
+            where p.vesselId = :vesselId
+              and p.tripId = :tripId
+              and p.speciesId = :speciesId
+              and p.status = com.mpeda.app.enums.ProcurementStatus.RESERVED
+            """)
+    int confirmReservedByVesselTripAndSpecies(@Param("vesselId") UUID vesselId,
+                                              @Param("tripId") UUID tripId,
+                                              @Param("speciesId") UUID speciesId,
+                                              @Param("now") OffsetDateTime now);
 }
