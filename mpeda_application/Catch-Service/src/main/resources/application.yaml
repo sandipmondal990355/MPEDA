@@ -111,7 +111,7 @@ springdoc:
     tagsSorter: alpha
 
 openapi:
-  server-url: ${OPENAPI_SERVER_URL:/catch}
+  server-url: ${OPENAPI_SERVER_URL:/}
 
 logging:
   level:
