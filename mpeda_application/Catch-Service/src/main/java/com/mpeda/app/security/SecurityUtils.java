@@ -7,6 +7,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -107,5 +108,71 @@ public final class SecurityUtils {
                 .map(map -> map.get("claims"))
                 .filter(JsonNode.class::isInstance)
                 .map(JsonNode.class::cast);
+    }
+
+    /**
+     * Extracts the primary role from the JWT claims ("role" first, then "roles", "stakeholderType",
+     * "stakeholder_type", and finally Spring Security authorities), normalized without the "ROLE_" prefix.
+     */
+    public static Optional<String> getCurrentJwtRole() {
+        Optional<JsonNode> claimsOpt = getCurrentClaims();
+        if (claimsOpt.isPresent()) {
+            JsonNode claims = claimsOpt.get();
+            Optional<String> directRole = normalizeClaimRole(claims.get("role"));
+            if (directRole.isPresent()) {
+                return directRole;
+            }
+            if (claims.has("roles") && claims.get("roles").isArray()) {
+                for (JsonNode node : claims.get("roles")) {
+                    Optional<String> fromArray = normalizeClaimRole(node);
+                    if (fromArray.isPresent()) {
+                        return fromArray;
+                    }
+                }
+            }
+            Optional<String> stakeholderType = normalizeClaimRole(claims.get("stakeholderType"));
+            if (stakeholderType.isPresent()) {
+                return stakeholderType;
+            }
+            Optional<String> snakeStakeholderType = normalizeClaimRole(claims.get("stakeholder_type"));
+            if (snakeStakeholderType.isPresent()) {
+                return snakeStakeholderType;
+            }
+        }
+
+        for (String authority : getCurrentRoles()) {
+            Optional<String> normalized = normalizeRoleString(authority);
+            if (normalized.isPresent()) {
+                return normalized;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> normalizeClaimRole(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Optional.empty();
+        }
+        if (node.isArray()) {
+            for (JsonNode element : node) {
+                Optional<String> normalized = normalizeRoleString(element.asText(null));
+                if (normalized.isPresent()) {
+                    return normalized;
+                }
+            }
+            return Optional.empty();
+        }
+        return normalizeRoleString(node.asText(null));
+    }
+
+    private static Optional<String> normalizeRoleString(String role) {
+        if (role == null || role.isBlank()) {
+            return Optional.empty();
+        }
+        String normalized = role.trim().toUpperCase(Locale.ROOT);
+        if (normalized.startsWith(StakeholderType.ROLE_PREFIX)) {
+            normalized = normalized.substring(StakeholderType.ROLE_PREFIX.length());
+        }
+        return normalized.isBlank() ? Optional.empty() : Optional.of(normalized);
     }
 }

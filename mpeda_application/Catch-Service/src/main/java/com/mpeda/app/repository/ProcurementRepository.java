@@ -1,7 +1,6 @@
 package com.mpeda.app.repository;
 
 import com.mpeda.app.entity.Procurement;
-import com.mpeda.app.enums.ProcurementStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -23,69 +22,68 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
             select p from Procurement p
             where p.vesselId = :vesselId
               and p.tripId = :tripId
-              and (:status is null or p.status = :status)
+              and (
+                   :status is null
+                   or (:status = 'RESERVED' and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\'))
+                   or (:status <> 'RESERVED' and p.status = :status)
+              )
               and (:buyerId is null or p.buyerId = :buyerId)
             order by p.createdAt asc
             """)
     List<Procurement> findByVesselIdAndTripId(@Param("vesselId") UUID vesselId,
                                               @Param("tripId") UUID tripId,
-                                              @Param("status") ProcurementStatus status,
+                                              @Param("status") String status,
                                               @Param("buyerId") UUID buyerId);
 
-    List<Procurement> findByCatchIdAndStatus(UUID catchId, ProcurementStatus status);
+    @Query("""
+            select p from Procurement p
+            where p.catchId = :catchId
+              and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
+            """)
+    List<Procurement> findReservedByCatchId(@Param("catchId") UUID catchId);
 
     @Query("""
             select coalesce(sum(p.actualWeight), 0) from Procurement p
             where p.catchId = :catchId
-              and p.status = com.mpeda.app.enums.ProcurementStatus.CONFIRMED
+              and p.status = 'CONFIRMED'
             """)
     BigDecimal sumConfirmedWeightByCatchId(@Param("catchId") UUID catchId);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    Optional<Procurement> findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(UUID catchId, String status);
+
     @Query("""
-            update Procurement p
-            set p.status = com.mpeda.app.enums.ProcurementStatus.CANCELLED,
-                p.lockedUntil = null,
-                p.updatedAt = :now
+            select p from Procurement p
             where p.catchId = :catchId
-              and p.status = com.mpeda.app.enums.ProcurementStatus.RESERVED
+              and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
               and p.lockedUntil is not null
               and p.lockedUntil <= :now
             """)
-    int expireReservationsForCatch(@Param("catchId") UUID catchId, @Param("now") OffsetDateTime now);
+    List<Procurement> findExpiredReservationsForCatch(@Param("catchId") UUID catchId, @Param("now") OffsetDateTime now);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
-            update Procurement p
-            set p.status = com.mpeda.app.enums.ProcurementStatus.CANCELLED,
-                p.lockedUntil = null,
-                p.updatedAt = :now
+            select p from Procurement p
             where p.vesselId = :vesselId
               and p.tripId = :tripId
-              and p.status = com.mpeda.app.enums.ProcurementStatus.RESERVED
+              and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
               and p.lockedUntil is not null
               and p.lockedUntil <= :now
             """)
-    int expireReservationsForVesselAndTrip(@Param("vesselId") UUID vesselId,
-                                           @Param("tripId") UUID tripId,
-                                           @Param("now") OffsetDateTime now);
+    List<Procurement> findExpiredReservationsForVesselAndTrip(@Param("vesselId") UUID vesselId,
+                                                              @Param("tripId") UUID tripId,
+                                                              @Param("now") OffsetDateTime now);
+
+    @Query("""
+            select p from Procurement p
+            where (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
+              and p.lockedUntil is not null
+              and p.lockedUntil <= :now
+            """)
+    List<Procurement> findAllExpiredReservations(@Param("now") OffsetDateTime now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Procurement p
-            set p.status = com.mpeda.app.enums.ProcurementStatus.CANCELLED,
-                p.lockedUntil = null,
-                p.updatedAt = :now
-            where p.status = com.mpeda.app.enums.ProcurementStatus.RESERVED
-              and p.lockedUntil is not null
-              and p.lockedUntil <= :now
-            """)
-    int expireAllStaleReservations(@Param("now") OffsetDateTime now);
-
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-            update Procurement p
-            set p.status = com.mpeda.app.enums.ProcurementStatus.CONFIRMED,
+            set p.status = 'CONFIRMED',
                 p.lockedAt = null,
                 p.lockedUntil = null,
                 p.confirmedAt = :now,
@@ -93,7 +91,7 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
             where p.vesselId = :vesselId
               and p.tripId = :tripId
               and p.speciesId = :speciesId
-              and p.status = com.mpeda.app.enums.ProcurementStatus.RESERVED
+              and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
             """)
     int confirmReservedByVesselTripAndSpecies(@Param("vesselId") UUID vesselId,
                                               @Param("tripId") UUID tripId,

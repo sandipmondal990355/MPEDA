@@ -5,13 +5,13 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.*;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.Check;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -27,7 +27,7 @@ import java.util.UUID;
                 @Index(name = "idx_procurement_status_locked_until", columnList = "status, locked_until")
         }
 )
-@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND status IN ('RESERVED','CONFIRMED','CANCELLED')")
+@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND (status = 'CONFIRMED' OR status = 'RESERVED' OR status LIKE '%_RESERVED')")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -80,14 +80,9 @@ public class Procurement {
     @Column(name = "comment", columnDefinition = "text")
     private String comment;
 
-    @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "supporting_evidence", columnDefinition = "text[]", nullable = false)
-    private List<String> supportingEvidence = new ArrayList<>();
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 30)
+    @Column(name = "status", nullable = false, length = 50)
     @ColumnDefault("'RESERVED'")
-    private ProcurementStatus status = ProcurementStatus.RESERVED;
+    private String status = ProcurementStatus.RESERVED.name();
 
     @Column(name = "locked_at")
     private OffsetDateTime lockedAt;

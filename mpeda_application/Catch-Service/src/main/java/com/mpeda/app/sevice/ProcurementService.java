@@ -1,10 +1,13 @@
 package com.mpeda.app.sevice;
 
+import com.mpeda.app.dto.procurement.CancelProcurementRequest;
+import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
-import com.mpeda.app.enums.ProcurementStatus;
 
+import java.util.List;
 import java.util.UUID;
 
 public interface ProcurementService {
@@ -13,10 +16,14 @@ public interface ProcurementService {
 
     VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                   UUID tripId,
-                                                                  ProcurementStatus status,
+                                                                  String status,
                                                                   UUID buyerId);
 
     ProcurementResponse getProcurementByTripVesselAndId(UUID tripId, UUID vesselId, UUID procurementId);
+
+    CancelProcurementResponse cancelProcurement(UUID procurementId, CancelProcurementRequest request);
+
+    List<ProcurementCancellationResponse> getCancellations(UUID procurementId);
 
     int releaseExpiredLocks();
 }

@@ -1,7 +1,6 @@
 package com.mpeda.app.dto.procurement;
 
 import com.mpeda.app.enums.ProcurementStatus;
-import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
@@ -10,10 +9,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.UUID;
 
-@Schema(description = "Request payload to record catch weight variance and create a procurement entry (locks catch data for 30 minutes while RESERVED).")
+@Schema(description = "Request payload to record catch weight variance and create a procurement entry (locks catch data for 30 minutes while *_RESERVED).")
 @Data
 @Builder
 @NoArgsConstructor
@@ -117,23 +115,12 @@ public class CreateProcurementRequest {
     @Size(max = 2000)
     private String comment;
 
-    @ArraySchema(
-            arraySchema = @Schema(
-                    description = "[OPTIONAL] Supporting evidence photo URLs or document IDs",
-                    example = "[\"doc-uuid-1\", \"doc-uuid-2\"]",
-                    requiredMode = Schema.RequiredMode.NOT_REQUIRED
-            ),
-            schema = @Schema(description = "Document ID or photo reference", example = "doc-uuid-1")
-    )
-    @Size(max = 20)
-    private List<@NotBlank @Size(max = 500) String> supportingEvidence;
-
     @Schema(
-            description = "[OPTIONAL] Initial procurement status (RESERVED by default, which locks the catch for 30 minutes; CONFIRMED is also accepted on creation)",
+            description = "[OPTIONAL] Initial procurement status. When omitted or RESERVED/*_RESERVED, resolves dynamically to <ROLE>_RESERVED from the JWT 'role' claim (e.g., AGENT_RESERVED) and locks the catch for 30 minutes; CONFIRMED is also accepted on creation.",
             example = "RESERVED",
             defaultValue = "RESERVED",
             implementation = ProcurementStatus.class,
             requiredMode = Schema.RequiredMode.NOT_REQUIRED
     )
-    private ProcurementStatus status;
+    private String status;
 }

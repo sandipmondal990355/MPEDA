@@ -1,19 +1,19 @@
 package com.mpeda.app.mapper;
 
+import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.entity.Procurement;
+import com.mpeda.app.entity.ProcurementCancellation;
 import com.mpeda.app.enums.ProcurementStatus;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 @Component
 public class ProcurementMapper {
 
     public ProcurementResponse toResponse(Procurement entity, OffsetDateTime now) {
-        boolean isLocked = entity.getStatus() == ProcurementStatus.RESERVED
+        boolean isLocked = ProcurementStatus.isReservedStatus(entity.getStatus())
                 && entity.getLockedUntil() != null
                 && entity.getLockedUntil().isAfter(now);
 
@@ -31,8 +31,6 @@ public class ProcurementMapper {
                 .availableQuantity(entity.getAvailableQuantity())
                 .remarks(entity.getRemarks())
                 .comment(entity.getComment())
-                .supportingEvidence(entity.getSupportingEvidence() == null
-                        ? List.of() : new ArrayList<>(entity.getSupportingEvidence()))
                 .status(entity.getStatus())
                 .locked(isLocked)
                 .lockedAt(entity.getLockedAt())
@@ -40,6 +38,16 @@ public class ProcurementMapper {
                 .confirmedAt(entity.getConfirmedAt())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
+                .build();
+    }
+
+    public ProcurementCancellationResponse toCancellationResponse(ProcurementCancellation entity) {
+        return ProcurementCancellationResponse.builder()
+                .id(entity.getId())
+                .procurementId(entity.getProcurementId())
+                .status(entity.getStatus())
+                .cancelledReason(entity.getCancelledReason())
+                .cancelledAt(entity.getCancelledAt())
                 .build();
     }
 }

@@ -1,10 +1,12 @@
 package com.mpeda.app.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mpeda.app.dto.procurement.CancelProcurementRequest;
+import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
-import com.mpeda.app.enums.ProcurementStatus;
 import com.mpeda.app.exception.GlobalExceptionHandler;
 import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.sevice.ProcurementService;
@@ -24,6 +26,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -49,7 +52,7 @@ class ProcurementControllerTest {
     }
 
     @Test
-    void createProcurement_returnsCreatedWithLockMetadata() throws Exception {
+    void createProcurement_returnsCreatedWithRoleReservedStatusAndLockMetadata() throws Exception {
         UUID procurementId = UUID.randomUUID();
         UUID buyerId = UUID.randomUUID();
         UUID sellerId = UUID.randomUUID();
@@ -73,7 +76,7 @@ class ProcurementControllerTest {
                 .variance(new BigDecimal("-175.500"))
                 .availableQuantity(new BigDecimal("175.500"))
                 .remarks("Moisture / ice loss")
-                .status(ProcurementStatus.RESERVED)
+                .status("AGENT_RESERVED")
                 .locked(true)
                 .lockedAt(now)
                 .lockedUntil(now.plusMinutes(30))
@@ -100,9 +103,10 @@ class ProcurementControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(procurementId.toString()))
                 .andExpect(jsonPath("$.speciesName").value("Yellowfin Tuna"))
-                .andExpect(jsonPath("$.status").value("RESERVED"))
+                .andExpect(jsonPath("$.status").value("AGENT_RESERVED"))
                 .andExpect(jsonPath("$.locked").value(true))
-                .andExpect(jsonPath("$.variance").value(-175.5));
+                .andExpect(jsonPath("$.variance").value(-175.5))
+                .andExpect(jsonPath("$.supportingEvidence").doesNotExist());
     }
 
     @Test
@@ -133,25 +137,26 @@ class ProcurementControllerTest {
                         .vesselId(vesselId)
                         .tripId(tripId)
                         .buyerId(buyerId)
-                        .status(ProcurementStatus.RESERVED)
+                        .status("AGENT_RESERVED")
                         .locked(true)
                         .build()))
                 .build();
 
-        when(procurementService.getProcurementsByVesselAndTrip(vesselId, tripId, ProcurementStatus.RESERVED, buyerId))
+        when(procurementService.getProcurementsByVesselAndTrip(vesselId, tripId, "AGENT_RESERVED", buyerId))
                 .thenReturn(response);
 
         mockMvc.perform(get("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}", vesselId, tripId)
-                        .param("status", "RESERVED")
+                        .param("status", "AGENT_RESERVED")
                         .param("buyerId", buyerId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.vesselId").value(vesselId.toString()))
                 .andExpect(jsonPath("$.tripId").value(tripId.toString()))
                 .andExpect(jsonPath("$.totalRecords").value(1))
                 .andExpect(jsonPath("$.totalVariance").value(-50.0))
-                .andExpect(jsonPath("$.procurements[0].id").value(procurementId.toString()));
+                .andExpect(jsonPath("$.procurements[0].id").value(procurementId.toString()))
+                .andExpect(jsonPath("$.procurements[0].status").value("AGENT_RESERVED"));
 
-        verify(procurementService).getProcurementsByVesselAndTrip(vesselId, tripId, ProcurementStatus.RESERVED, buyerId);
+        verify(procurementService).getProcurementsByVesselAndTrip(vesselId, tripId, "AGENT_RESERVED", buyerId);
     }
 
     @Test
@@ -164,7 +169,7 @@ class ProcurementControllerTest {
                 .id(procurementId)
                 .tripId(tripId)
                 .vesselId(vesselId)
-                .status(ProcurementStatus.CONFIRMED)
+                .status("CONFIRMED")
                 .locked(false)
                 .build();
 
@@ -192,5 +197,71 @@ class ProcurementControllerTest {
         mockMvc.perform(get("/api/v1/procurements/trip/{tripId}/vessel/{vesselId}/{procurementId}",
                         "bad-uuid", UUID.randomUUID(), UUID.randomUUID()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void cancelProcurement_returnsRolledBackSummaryAndValidatesReason() throws Exception {
+        UUID procurementId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.of(2026, 12, 8, 11, 30, 0, 0, ZoneOffset.UTC);
+
+        CancelProcurementResponse response = CancelProcurementResponse.builder()
+                .procurementId(procurementId)
+                .status("CANCELLED")
+                .cancelledReason("Buyer backed out")
+                .cancelledAt(now)
+                .catchId(catchId)
+                .vesselId(vesselId)
+                .tripId(tripId)
+                .estimatedWeightByCaptain(new BigDecimal("1000.000"))
+                .actualWeight(new BigDecimal("200.000"))
+                .variance(new BigDecimal("-800.000"))
+                .availableQuantity(new BigDecimal("800.000"))
+                .build();
+
+        when(procurementService.cancelProcurement(eq(procurementId), any(CancelProcurementRequest.class)))
+                .thenReturn(response);
+
+        CancelProcurementRequest request = CancelProcurementRequest.builder()
+                .cancelledReason("Buyer backed out")
+                .build();
+
+        mockMvc.perform(post("/api/v1/procurements/{procurementId}/cancel", procurementId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.procurementId").value(procurementId.toString()))
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledReason").value("Buyer backed out"))
+                .andExpect(jsonPath("$.actualWeight").value(200.0))
+                .andExpect(jsonPath("$.availableQuantity").value(800.0));
+
+        mockMvc.perform(post("/api/v1/procurements/{procurementId}/cancel", procurementId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cancelledReason\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getCancellations_returnsArchivedRecords() throws Exception {
+        UUID procurementId = UUID.randomUUID();
+        ProcurementCancellationResponse cancellation = ProcurementCancellationResponse.builder()
+                .id(UUID.randomUUID())
+                .procurementId(procurementId)
+                .status("CANCELLED")
+                .cancelledReason("30-minute reservation lock expired")
+                .cancelledAt(OffsetDateTime.of(2026, 12, 8, 11, 30, 0, 0, ZoneOffset.UTC))
+                .build();
+
+        when(procurementService.getCancellations(procurementId)).thenReturn(List.of(cancellation));
+
+        mockMvc.perform(get("/api/v1/procurements/cancellations")
+                        .param("procurementId", procurementId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].procurementId").value(procurementId.toString()))
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$[0].cancelledReason").value("30-minute reservation lock expired"));
     }
 }

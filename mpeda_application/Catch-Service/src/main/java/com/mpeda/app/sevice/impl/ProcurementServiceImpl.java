@@ -1,10 +1,14 @@
 package com.mpeda.app.sevice.impl;
 
+import com.mpeda.app.dto.procurement.CancelProcurementRequest;
+import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
 import com.mpeda.app.entity.CatchRecord;
 import com.mpeda.app.entity.Procurement;
+import com.mpeda.app.entity.ProcurementCancellation;
 import com.mpeda.app.enums.CatchStatus;
 import com.mpeda.app.enums.ProcurementStatus;
 import com.mpeda.app.exception.BadRequestException;
@@ -12,7 +16,9 @@ import com.mpeda.app.exception.ConflictException;
 import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.mapper.ProcurementMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
+import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
+import com.mpeda.app.security.SecurityUtils;
 import com.mpeda.app.sevice.ProcurementService;
 import com.mpeda.app.sevice.SpeciesLookupService;
 import com.mpeda.app.utils.QuantityUtils;
@@ -33,8 +39,10 @@ import java.util.stream.Collectors;
 public class ProcurementServiceImpl implements ProcurementService {
 
     public static final long LOCK_DURATION_MINUTES = 30L;
+    public static final String EXPIRED_LOCK_REASON = "30-minute reservation lock expired";
 
     private final ProcurementRepository procurementRepository;
+    private final ProcurementCancellationRepository procurementCancellationRepository;
     private final CatchRecordRepository catchRepository;
     private final ProcurementMapper procurementMapper;
     private final SpeciesLookupService speciesLookupService;
@@ -42,18 +50,22 @@ public class ProcurementServiceImpl implements ProcurementService {
 
     @Autowired
     public ProcurementServiceImpl(ProcurementRepository procurementRepository,
+                                  ProcurementCancellationRepository procurementCancellationRepository,
                                   CatchRecordRepository catchRepository,
                                   ProcurementMapper procurementMapper,
                                   SpeciesLookupService speciesLookupService) {
-        this(procurementRepository, catchRepository, procurementMapper, speciesLookupService, Clock.systemUTC());
+        this(procurementRepository, procurementCancellationRepository, catchRepository,
+                procurementMapper, speciesLookupService, Clock.systemUTC());
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
+                           ProcurementCancellationRepository procurementCancellationRepository,
                            CatchRecordRepository catchRepository,
                            ProcurementMapper procurementMapper,
                            SpeciesLookupService speciesLookupService,
                            Clock clock) {
         this.procurementRepository = procurementRepository;
+        this.procurementCancellationRepository = procurementCancellationRepository;
         this.catchRepository = catchRepository;
         this.procurementMapper = procurementMapper;
         this.speciesLookupService = speciesLookupService;
@@ -64,11 +76,14 @@ public class ProcurementServiceImpl implements ProcurementService {
     @Transactional
     public ProcurementResponse createProcurement(CreateProcurementRequest request) {
         OffsetDateTime now = OffsetDateTime.now(clock);
-        ProcurementStatus targetStatus = request.getStatus() != null
-                ? request.getStatus()
-                : ProcurementStatus.RESERVED;
+        String requestedStatus = request.getStatus() != null && !request.getStatus().isBlank()
+                ? request.getStatus().trim().toUpperCase(Locale.ROOT)
+                : ProcurementStatus.RESERVED.name();
 
-        if (targetStatus == ProcurementStatus.CANCELLED) {
+        if (!ProcurementStatus.isValidStatus(requestedStatus)) {
+            throw new BadRequestException("Invalid procurement status: " + request.getStatus());
+        }
+        if (ProcurementStatus.CANCELLED.name().equals(requestedStatus)) {
             throw new BadRequestException("Cannot create a procurement record in CANCELLED status");
         }
 
@@ -89,18 +104,20 @@ public class ProcurementServiceImpl implements ProcurementService {
                     + " cannot be procured in status " + catchRecord.getStatus());
         }
 
-        // Release any expired 30-minute locks on this catch before evaluating lock status
-        procurementRepository.expireReservationsForCatch(request.getCatchId(), now);
+        // Release and archive any expired 30-minute locks on this catch before evaluating lock status
+        List<Procurement> expiredForCatch = procurementRepository.findExpiredReservationsForCatch(request.getCatchId(), now);
+        archiveAndDeleteCancelledProcurements(expiredForCatch, EXPIRED_LOCK_REASON, now);
 
-        List<Procurement> activeReserved = procurementRepository.findByCatchIdAndStatus(
-                request.getCatchId(), ProcurementStatus.RESERVED);
+        List<Procurement> activeReserved = procurementRepository.findReservedByCatchId(request.getCatchId());
         for (Procurement locked : activeReserved) {
             if (locked.getLockedUntil() == null || locked.getLockedUntil().isAfter(now)) {
                 throw new ConflictException("Catch " + request.getCatchId()
-                        + " is currently locked by RESERVED procurement " + locked.getId()
+                        + " is currently locked by " + locked.getStatus() + " procurement " + locked.getId()
                         + " until " + locked.getLockedUntil());
             }
         }
+
+        String targetStatus = resolveTargetStatus(requestedStatus);
 
         BigDecimal estimated = QuantityUtils.qty(request.getEstimatedWeightByCaptain() != null
                 ? request.getEstimatedWeightByCaptain()
@@ -134,10 +151,9 @@ public class ProcurementServiceImpl implements ProcurementService {
         entity.setAvailableQuantity(availableQuantity);
         entity.setRemarks(blankToNull(request.getRemarks()));
         entity.setComment(blankToNull(request.getComment()));
-        entity.setSupportingEvidence(normalizeEvidence(request.getSupportingEvidence()));
         entity.setStatus(targetStatus);
 
-        if (targetStatus == ProcurementStatus.RESERVED) {
+        if (ProcurementStatus.isReservedStatus(targetStatus)) {
             entity.setLockedAt(now);
             entity.setLockedUntil(now.plusMinutes(LOCK_DURATION_MINUTES));
         } else {
@@ -154,12 +170,21 @@ public class ProcurementServiceImpl implements ProcurementService {
     @Transactional
     public VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                          UUID tripId,
-                                                                         ProcurementStatus status,
+                                                                         String status,
                                                                          UUID buyerId) {
-        OffsetDateTime now = OffsetDateTime.now(clock);
-        procurementRepository.expireReservationsForVesselAndTrip(vesselId, tripId, now);
+        String normalizedStatus = null;
+        if (status != null && !status.isBlank()) {
+            normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+            if (!ProcurementStatus.isValidStatus(normalizedStatus)) {
+                throw new BadRequestException("Invalid procurement status: " + status);
+            }
+        }
 
-        List<Procurement> records = procurementRepository.findByVesselIdAndTripId(vesselId, tripId, status, buyerId);
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        List<Procurement> expired = procurementRepository.findExpiredReservationsForVesselAndTrip(vesselId, tripId, now);
+        archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, now);
+
+        List<Procurement> records = procurementRepository.findByVesselIdAndTripId(vesselId, tripId, normalizedStatus, buyerId);
         List<ProcurementResponse> responses = enrichSpeciesNames(
                 records.stream().map(p -> procurementMapper.toResponse(p, now)).toList());
 
@@ -199,15 +224,78 @@ public class ProcurementServiceImpl implements ProcurementService {
                         "Procurement not found with id: " + procurementId
                                 + " for trip: " + tripId + " and vessel: " + vesselId));
 
-        if (entity.getStatus() == ProcurementStatus.RESERVED
+        if (ProcurementStatus.isReservedStatus(entity.getStatus())
                 && entity.getLockedUntil() != null
                 && !entity.getLockedUntil().isAfter(now)) {
-            entity.setStatus(ProcurementStatus.CANCELLED);
-            entity.setLockedUntil(null);
-            entity = procurementRepository.save(entity);
+            archiveAndDeleteCancelledProcurements(List.of(entity), EXPIRED_LOCK_REASON, now);
+            RollbackSnapshot rolledBack = resolveRollbackSnapshot(entity);
+
+            ProcurementResponse cancelledView = procurementMapper.toResponse(entity, now);
+            cancelledView.setStatus(ProcurementStatus.CANCELLED.name());
+            cancelledView.setLocked(false);
+            cancelledView.setLockedAt(null);
+            cancelledView.setLockedUntil(null);
+            cancelledView.setEstimatedWeightByCaptain(rolledBack.estimatedWeightByCaptain());
+            cancelledView.setActualWeight(rolledBack.actualWeight());
+            cancelledView.setVariance(rolledBack.variance());
+            cancelledView.setAvailableQuantity(rolledBack.availableQuantity());
+            return enrichSpeciesName(cancelledView);
         }
 
         return enrichSpeciesName(procurementMapper.toResponse(entity, now));
+    }
+
+    @Override
+    @Transactional
+    public CancelProcurementResponse cancelProcurement(UUID procurementId, CancelProcurementRequest request) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Procurement entity = procurementRepository.findById(procurementId)
+                .orElseThrow(() -> {
+                    if (procurementCancellationRepository.existsByProcurementId(procurementId)) {
+                        return new ConflictException("Procurement " + procurementId + " is already cancelled");
+                    }
+                    return ResourceNotFoundException.of("Procurement", procurementId);
+                });
+
+        if (ProcurementStatus.CONFIRMED.name().equalsIgnoreCase(entity.getStatus())) {
+            throw new ConflictException("Cannot cancel procurement " + procurementId + " because it is already CONFIRMED");
+        }
+
+        // Lock catch row when present so rollback and subsequent reservations serialize cleanly
+        catchRepository.findByIdForUpdate(entity.getCatchId());
+
+        String reason = request.getCancelledReason().trim();
+        archiveAndDeleteCancelledProcurements(List.of(entity), reason, now);
+
+        RollbackSnapshot rolledBack = resolveRollbackSnapshot(entity);
+        return CancelProcurementResponse.builder()
+                .procurementId(entity.getId())
+                .status(ProcurementStatus.CANCELLED.name())
+                .cancelledReason(reason)
+                .cancelledAt(now)
+                .catchId(entity.getCatchId())
+                .vesselId(entity.getVesselId())
+                .tripId(entity.getTripId())
+                .previousProcurementId(rolledBack.previousProcurementId())
+                .estimatedWeightByCaptain(rolledBack.estimatedWeightByCaptain())
+                .actualWeight(rolledBack.actualWeight())
+                .variance(rolledBack.variance())
+                .availableQuantity(rolledBack.availableQuantity())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProcurementCancellationResponse> getCancellations(UUID procurementId) {
+        if (procurementId != null) {
+            return procurementCancellationRepository.findByProcurementId(procurementId)
+                    .map(procurementMapper::toCancellationResponse)
+                    .map(List::of)
+                    .orElseGet(List::of);
+        }
+        return procurementCancellationRepository.findAllByOrderByCancelledAtDesc().stream()
+                .map(procurementMapper::toCancellationResponse)
+                .toList();
     }
 
     @Override
@@ -218,11 +306,78 @@ public class ProcurementServiceImpl implements ProcurementService {
     @Transactional
     public int releaseExpiredLocks() {
         OffsetDateTime now = OffsetDateTime.now(clock);
-        int released = procurementRepository.expireAllStaleReservations(now);
+        List<Procurement> expired = procurementRepository.findAllExpiredReservations(now);
+        int released = archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, now);
         if (released > 0) {
-            log.info("Released {} expired procurement reservation lock(s) at {}", released, now);
+            log.info("Rolled back and archived {} expired procurement reservation lock(s) at {}", released, now);
         }
         return released;
+    }
+
+    private String resolveTargetStatus(String requestedStatus) {
+        if (!ProcurementStatus.isReservedStatus(requestedStatus)) {
+            return ProcurementStatus.CONFIRMED.name();
+        }
+        Optional<String> jwtRole = SecurityUtils.getCurrentJwtRole();
+        if (jwtRole.isPresent()) {
+            return ProcurementStatus.reservedStatusForRole(jwtRole.get());
+        }
+        return requestedStatus;
+    }
+
+    private int archiveAndDeleteCancelledProcurements(List<Procurement> toCancel, String reason, OffsetDateTime now) {
+        if (toCancel == null || toCancel.isEmpty()) {
+            return 0;
+        }
+        List<ProcurementCancellation> cancellations = new ArrayList<>();
+        for (Procurement procurement : toCancel) {
+            if (!procurementCancellationRepository.existsByProcurementId(procurement.getId())) {
+                ProcurementCancellation cancellation = new ProcurementCancellation();
+                cancellation.setProcurementId(procurement.getId());
+                cancellation.setStatus(ProcurementStatus.CANCELLED.name());
+                cancellation.setCancelledReason(reason);
+                cancellation.setCancelledAt(now);
+                cancellations.add(cancellation);
+            }
+        }
+        if (!cancellations.isEmpty()) {
+            procurementCancellationRepository.saveAll(cancellations);
+        }
+        procurementRepository.deleteAllInBatch(toCancel);
+        procurementRepository.flush();
+        return toCancel.size();
+    }
+
+    private RollbackSnapshot resolveRollbackSnapshot(Procurement cancelledEntity) {
+        Optional<Procurement> previousConfirmed = procurementRepository
+                .findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(
+                        cancelledEntity.getCatchId(), ProcurementStatus.CONFIRMED.name());
+
+        BigDecimal confirmedTotal = procurementRepository.sumConfirmedWeightByCatchId(cancelledEntity.getCatchId());
+        if (confirmedTotal == null) {
+            confirmedTotal = BigDecimal.ZERO;
+        }
+
+        BigDecimal estimated = QuantityUtils.qty(previousConfirmed
+                .map(Procurement::getEstimatedWeightByCaptain)
+                .orElse(cancelledEntity.getEstimatedWeightByCaptain()));
+        BigDecimal actual = QuantityUtils.qty(previousConfirmed
+                .map(Procurement::getActualWeight)
+                .orElse(BigDecimal.ZERO));
+        BigDecimal variance = QuantityUtils.qty(previousConfirmed
+                .map(Procurement::getVariance)
+                .orElse(BigDecimal.ZERO));
+        BigDecimal available = QuantityUtils.qty(previousConfirmed
+                .map(Procurement::getAvailableQuantity)
+                .orElse(estimated.subtract(confirmedTotal).max(BigDecimal.ZERO)));
+
+        return new RollbackSnapshot(
+                previousConfirmed.map(Procurement::getId).orElse(null),
+                estimated,
+                actual,
+                variance,
+                available
+        );
     }
 
     private ProcurementResponse enrichSpeciesName(ProcurementResponse response) {
@@ -258,15 +413,11 @@ public class ProcurementServiceImpl implements ProcurementService {
         return (value == null || value.isBlank()) ? null : value.trim();
     }
 
-    private static List<String> normalizeEvidence(List<String> evidence) {
-        if (evidence == null || evidence.isEmpty()) {
-            return new ArrayList<>();
-        }
-        return evidence.stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .distinct()
-                .collect(Collectors.toCollection(ArrayList::new));
-    }
+    private record RollbackSnapshot(
+            UUID previousProcurementId,
+            BigDecimal estimatedWeightByCaptain,
+            BigDecimal actualWeight,
+            BigDecimal variance,
+            BigDecimal availableQuantity
+    ) {}
 }

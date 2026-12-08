@@ -1,7 +1,6 @@
 package com.mpeda.app.dto.procurement;
 
 import com.mpeda.app.enums.ProcurementStatus;
-import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -10,7 +9,6 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.List;
 import java.util.UUID;
 
 @Schema(description = "Procurement and weight variance record with 30-minute reservation lock metadata.")
@@ -62,16 +60,10 @@ public class ProcurementResponse {
     @Schema(description = "Additional comment", example = "Verified at harbour weighing station 2")
     private String comment;
 
-    @ArraySchema(
-            arraySchema = @Schema(description = "Supporting evidence photo URLs or document IDs"),
-            schema = @Schema(description = "Document ID or photo reference", example = "doc-uuid-1")
-    )
-    private List<String> supportingEvidence;
+    @Schema(description = "Procurement status (e.g., AGENT_RESERVED, EXPORTER_RESERVED, RESERVED, CONFIRMED, CANCELLED)", example = "AGENT_RESERVED", implementation = ProcurementStatus.class)
+    private String status;
 
-    @Schema(description = "Procurement status (RESERVED, CONFIRMED, CANCELLED)", example = "RESERVED", implementation = ProcurementStatus.class)
-    private ProcurementStatus status;
-
-    @Schema(description = "True when catch data is actively locked under a 30-minute RESERVED hold", example = "true")
+    @Schema(description = "True when catch data is actively locked under a 30-minute *_RESERVED hold", example = "true")
     private boolean locked;
 
     @Schema(description = "Timestamp when the 30-minute reservation lock started", example = "2026-12-07T11:45:00Z")

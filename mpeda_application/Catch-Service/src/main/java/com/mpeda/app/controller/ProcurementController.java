@@ -1,6 +1,9 @@
 package com.mpeda.app.controller;
 
+import com.mpeda.app.dto.procurement.CancelProcurementRequest;
+import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
 import com.mpeda.app.enums.ProcurementStatus;
@@ -21,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -29,7 +33,7 @@ import java.util.UUID;
 @Validated
 @Tag(
         name = "Catch Procurement & Variance",
-        description = "Endpoints for recording catch unloading weight variance and procurement reservations with 30-minute catch locking"
+        description = "Endpoints for recording catch unloading weight variance, role-based 30-minute reservation locking, cancellation rollback, and procurement queries"
 )
 public class ProcurementController {
 
@@ -39,8 +43,10 @@ public class ProcurementController {
             summary = "Create catch procurement / weight variance [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Records actual weighed/procured quantity and weight variance (`actualWeight - estimatedWeightByCaptain`) for a catch record.
-                    Defaults `status` to `RESERVED`, which locks the catch record for 30 minutes (`lockedUntil = now + 30m`) until the status becomes `CONFIRMED` or `CANCELLED` (or the 30-minute lock expires).
-                    Concurrent procurement attempts for a catch with an active `RESERVED` lock fail with `409 Conflict`.
+                    When reserving (default), resolves the status dynamically from the JWT `role` claim (e.g., `AGENT` -> `AGENT_RESERVED`, `EXPORTER` -> `EXPORTER_RESERVED`),
+                    and locks the catch record for 30 minutes (`lockedUntil = now + 30m`) until confirmed or cancelled/expired.
+                    Expired locks are rolled back, removed from `procurement`, and archived in `procurement_cancellations`.
+                    Concurrent procurement attempts for a catch with an active `*_RESERVED` lock fail with `409 Conflict`.
 
                     Intended stakeholder roles: `AGENT`, `EXPORTER`, `VESSEL_OPERATOR`, `MPEDA_OFFICER`.
                     """
@@ -53,7 +59,7 @@ public class ProcurementController {
                     schema = @Schema(implementation = CreateProcurementRequest.class),
                     examples = {
                             @ExampleObject(
-                                    name = "Create Variance (RESERVED 30m Lock)",
+                                    name = "Create Variance (Role-based 30m Lock)",
                                     summary = "Record actual weight variance and lock catch for 30 minutes",
                                     value = """
                                             {
@@ -68,7 +74,6 @@ public class ProcurementController {
                                               "availableQuantity": 175.500,
                                               "remarks": "Moisture / ice loss",
                                               "comment": "Weighed at harbour landing bay 2",
-                                              "supportingEvidence": ["doc-001"],
                                               "status": "RESERVED"
                                             }
                                             """
@@ -82,7 +87,7 @@ public class ProcurementController {
             @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
             @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
             @ApiResponse(responseCode = "404", description = "Catch record not found"),
-            @ApiResponse(responseCode = "409", description = "Conflict - Catch is locked by an active RESERVED procurement, in invalid status, or has no available quantity")
+            @ApiResponse(responseCode = "409", description = "Conflict - Catch is locked by an active *_RESERVED procurement, in invalid status, or has no available quantity")
     })
     @PostMapping
     public ResponseEntity<ProcurementResponse> createProcurement(
@@ -93,8 +98,9 @@ public class ProcurementController {
     @Operation(
             summary = "Get all procurements by vesselId and tripId [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Retrieves all procurement and weight variance records for a given `vesselId` and `tripId`, optionally filtered by `status` and/or `buyerId`.
-                    Automatically releases any expired 30-minute `RESERVED` locks before returning results.
+                    Retrieves all active/confirmed procurement and weight variance records for a given `vesselId` and `tripId`, optionally filtered by `status` and/or `buyerId`.
+                    Passing `status=RESERVED` matches all role-prefixed reserved statuses (`*_RESERVED` and `RESERVED`), or pass a specific status like `AGENT_RESERVED` or `CONFIRMED`.
+                    Automatically rolls back and archives any expired 30-minute reserved locks before returning results.
                     """
     )
     @ApiResponses(value = {
@@ -118,11 +124,11 @@ public class ProcurementController {
             )
             @PathVariable("tripId") UUID tripId,
             @Parameter(
-                    description = "Optional filter by procurement status (RESERVED, CONFIRMED, CANCELLED)",
+                    description = "Optional filter by procurement status (e.g., RESERVED, AGENT_RESERVED, EXPORTER_RESERVED, CONFIRMED)",
                     schema = @Schema(implementation = ProcurementStatus.class),
-                    example = "RESERVED"
+                    example = "AGENT_RESERVED"
             )
-            @RequestParam(value = "status", required = false) ProcurementStatus status,
+            @RequestParam(value = "status", required = false) String status,
             @Parameter(
                     description = "Optional filter by buyer UUID",
                     example = "11111111-1111-1111-1111-111111111111"
@@ -136,7 +142,7 @@ public class ProcurementController {
             summary = "Get procurement by tripId, vesselId, and procurementId [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Retrieves a single procurement and weight variance record matching `tripId`, `vesselId`, and `procurementId`.
-                    Automatically releases the record if its 30-minute `RESERVED` lock has expired.
+                    If its 30-minute reserved lock has expired, archives the cancellation in `procurement_cancellations`, removes the row from `procurement`, and returns the rolled-back state.
                     """
     )
     @ApiResponses(value = {
@@ -168,5 +174,55 @@ public class ProcurementController {
             @PathVariable("procurementId") UUID procurementId) {
         return ResponseEntity.ok(
                 procurementService.getProcurementByTripVesselAndId(tripId, vesselId, procurementId));
+    }
+
+    @Operation(
+            summary = "Cancel a reserved procurement and roll back weights [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Cancels an active reserved procurement (`*_RESERVED` or `RESERVED`), records `(procurementId, status=CANCELLED, cancelledReason)`
+                    in `procurement_cancellations`, deletes the reservation from `procurement`, and returns the rolled-back weights (`actualWeight`, `variance`, `availableQuantity`).
+                    Confirmed procurements cannot be cancelled.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Procurement cancelled and weights rolled back successfully"),
+            @ApiResponse(responseCode = "400", description = "Validation error or invalid procurementId"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "Procurement record not found"),
+            @ApiResponse(responseCode = "409", description = "Conflict - Procurement is already CONFIRMED or already CANCELLED")
+    })
+    @PostMapping("/{procurementId}/cancel")
+    public ResponseEntity<CancelProcurementResponse> cancelProcurement(
+            @Parameter(
+                    description = "UUID of the reserved procurement to cancel",
+                    required = true,
+                    example = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            )
+            @PathVariable("procurementId") UUID procurementId,
+            @Valid @RequestBody CancelProcurementRequest request) {
+        return ResponseEntity.ok(procurementService.cancelProcurement(procurementId, request));
+    }
+
+    @Operation(
+            summary = "Get cancelled procurement records [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Retrieves archived cancellation records from `procurement_cancellations`, optionally filtered by `procurementId`.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Cancellation records retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid procurementId UUID"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/cancellations")
+    public ResponseEntity<List<ProcurementCancellationResponse>> getCancellations(
+            @Parameter(
+                    description = "Optional filter by cancelled procurement UUID",
+                    example = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            )
+            @RequestParam(value = "procurementId", required = false) UUID procurementId) {
+        return ResponseEntity.ok(procurementService.getCancellations(procurementId));
     }
 }
