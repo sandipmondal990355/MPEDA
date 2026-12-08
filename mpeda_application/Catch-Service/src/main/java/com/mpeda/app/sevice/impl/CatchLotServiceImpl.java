@@ -151,8 +151,8 @@ public class CatchLotServiceImpl implements CatchLotService {
 
     @Override
     @Transactional(readOnly = true)
-    public TripCatchLotsResponse getLotsByTripId(UUID tripId) {
-        List<CatchLot> lots = catchLotRepository.findByTripIdOrderByCreatedAtDesc(tripId);
+    public TripCatchLotsResponse getLotsByTripId(UUID tripId, UUID agentId) {
+        List<CatchLot> lots = catchLotRepository.findByTripIdAndOptionalAgentId(tripId, agentId);
         Set<UUID> speciesIds = new LinkedHashSet<>();
         BigDecimal totalQuantity = BigDecimal.ZERO;
 
@@ -168,6 +168,7 @@ public class CatchLotServiceImpl implements CatchLotService {
 
         return TripCatchLotsResponse.builder()
                 .tripId(tripId)
+                .agentId(agentId)
                 .totalLots(responses.size())
                 .totalQuantity(QuantityUtils.qty(totalQuantity))
                 .lots(responses)

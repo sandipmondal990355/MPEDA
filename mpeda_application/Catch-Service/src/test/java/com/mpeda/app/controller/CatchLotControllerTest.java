@@ -105,26 +105,31 @@ class CatchLotControllerTest {
     @Test
     void getLotsByTripId_returnsOk() throws Exception {
         UUID tripId = UUID.randomUUID();
+        UUID agentId = UUID.randomUUID();
         UUID lotId = UUID.randomUUID();
 
         TripCatchLotsResponse response = TripCatchLotsResponse.builder()
                 .tripId(tripId)
+                .agentId(agentId)
                 .totalLots(1)
                 .totalQuantity(new BigDecimal("824.500"))
                 .lots(List.of(CatchLotResponse.builder()
                         .id(lotId)
                         .lotNo("CLOT-20261207-AABBCCDD")
                         .tripId(tripId)
+                        .buyerId(agentId)
                         .quantity(new BigDecimal("824.500"))
                         .status(LotStatus.CREATED)
                         .build()))
                 .build();
 
-        when(catchLotService.getLotsByTripId(tripId)).thenReturn(response);
+        when(catchLotService.getLotsByTripId(tripId, agentId)).thenReturn(response);
 
-        mockMvc.perform(get("/api/v1/catch-lots/trip/{tripId}", tripId))
+        mockMvc.perform(get("/api/v1/catch-lots/trip/{tripId}", tripId)
+                        .param("agentId", agentId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tripId").value(tripId.toString()))
+                .andExpect(jsonPath("$.agentId").value(agentId.toString()))
                 .andExpect(jsonPath("$.totalLots").value(1))
                 .andExpect(jsonPath("$.lots[0].id").value(lotId.toString()));
     }

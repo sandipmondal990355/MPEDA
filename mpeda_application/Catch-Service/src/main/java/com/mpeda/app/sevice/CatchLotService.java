@@ -11,5 +11,5 @@ public interface CatchLotService {
 
     List<CatchLotResponse> generateCatchLots(List<CreateCatchLotRequest> requests);
 
-    TripCatchLotsResponse getLotsByTripId(UUID tripId);
+    TripCatchLotsResponse getLotsByTripId(UUID tripId, UUID agentId);
 }
