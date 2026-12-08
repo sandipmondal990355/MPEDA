@@ -53,7 +53,7 @@ public class OpenApiConfig {
                                 | Web Roles | WebRole | SUPER_ADMIN, MPEDA_OFFICER, OPERATOR |
                                 | User Statuses | UserStatus | PENDING, ACTIVE, REJECTED, BLOCKED, INACTIVE |
                                 | Resource Type | ResourceType | IDENTITY_SERVICE, VESSEL_SERVICE, CATCH_SERVICE, LOGISTICS_SERVICE, MASTER_DATA_SERVICE |
-                                | Document Category | DocumentCategory | IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO |
+                                | Document Category | DocumentCategory | IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO, AGENT_PROCUREMENT, EXPORTER_PROCUREMENT, PU_PROCUREMENT, AGENT_SIGNATURE, EXPORTER_SIGNATURE |
                                 | Document Status | DocumentStatus | ACTIVE, DELETED, ARCHIVED |
 
                                 **Authentication & RBAC Access Model:**
@@ -97,7 +97,7 @@ public class OpenApiConfig {
                                 .example(ResourceType.VESSEL_SERVICE.name()))
                         .addSchemas("DocumentCategory", enumSchema(
                                 DocumentCategory.values(),
-                                "Classification category of the document: IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO")
+                                "Classification category of the document: IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO, AGENT_PROCUREMENT, EXPORTER_PROCUREMENT, PU_PROCUREMENT, AGENT_SIGNATURE, EXPORTER_SIGNATURE")
                                 .example(DocumentCategory.REGISTRATION_CERTIFICATE.name()))
                         .addSchemas("DocumentStatus", enumSchema(
                                 DocumentStatus.values(),
