@@ -305,4 +305,67 @@ class ProcurementControllerTest {
                 .andExpect(jsonPath("$[0].cancelledReason").value("30-minute reservation lock expired"))
                 .andExpect(jsonPath("$[0].reasons[0]").value("Moisture / ice loss"));
     }
+
+    @Test
+    void generateLotsForVesselAndTrip_returnsUpdatedProcurementsWithLotIds() throws Exception {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID procurementId = UUID.randomUUID();
+
+        ProcurementResponse item = ProcurementResponse.builder()
+                .id(procurementId)
+                .vesselId(vesselId)
+                .tripId(tripId)
+                .buyerId(buyerId)
+                .sellerId(sellerId)
+                .speciesId(speciesId)
+                .speciesName("Yellowfin Tuna")
+                .actualWeight(new BigDecimal("824.500"))
+                .status("AGENT_RESERVED")
+                .locked(true)
+                .lotId("LOT-20261208-A1B2C3D4")
+                .build();
+
+        VesselTripProcurementsResponse response = VesselTripProcurementsResponse.builder()
+                .vesselId(vesselId)
+                .tripId(tripId)
+                .totalRecords(1)
+                .totalActualWeight(new BigDecimal("824.500"))
+                .procurements(List.of(item))
+                .build();
+
+        when(procurementService.generateLotsForVesselAndTrip(vesselId, tripId, buyerId, sellerId, List.of(speciesId)))
+                .thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}/generate-lots", vesselId, tripId)
+                        .param("buyerId", buyerId.toString())
+                        .param("sellerId", sellerId.toString())
+                        .param("speciesIds", speciesId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vesselId").value(vesselId.toString()))
+                .andExpect(jsonPath("$.tripId").value(tripId.toString()))
+                .andExpect(jsonPath("$.totalRecords").value(1))
+                .andExpect(jsonPath("$.procurements[0].lotId").value("LOT-20261208-A1B2C3D4"))
+                .andExpect(jsonPath("$.procurements[0].status").value("AGENT_RESERVED"))
+                .andExpect(jsonPath("$.procurements[0].locked").value(true));
+
+        // Missing mandatory buyerId, sellerId, or speciesIds -> 400 Bad Request
+        mockMvc.perform(post("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}/generate-lots", vesselId, tripId)
+                        .param("sellerId", sellerId.toString())
+                        .param("speciesIds", speciesId.toString()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}/generate-lots", vesselId, tripId)
+                        .param("buyerId", buyerId.toString())
+                        .param("speciesIds", speciesId.toString()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}/generate-lots", vesselId, tripId)
+                        .param("buyerId", buyerId.toString())
+                        .param("sellerId", sellerId.toString()))
+                .andExpect(status().isBadRequest());
+    }
 }

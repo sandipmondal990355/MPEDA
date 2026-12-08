@@ -687,6 +687,62 @@ class ProcurementServiceImplTest {
         assertThat(all).hasSize(1);
     }
 
+    @Test
+    void generateLotsForVesselAndTrip_assignsSpeciesWiseLotIdsAndConfirmsReservedRows() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID species1 = UUID.randomUUID();
+        UUID species2 = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+
+        Procurement p1 = procurement(vesselId, tripId, species1, "1000.000", "824.500", "-175.500",
+                "175.500", "AGENT_RESERVED", now.plusMinutes(20));
+        p1.setBuyerId(buyerId);
+        p1.setSellerId(sellerId);
+        Procurement p2 = procurement(vesselId, tripId, species2, "500.000", "500.000", "0.000",
+                "0.000", "AGENT_RESERVED", now.plusMinutes(20));
+        p2.setBuyerId(buyerId);
+        p2.setSellerId(sellerId);
+
+        when(procurementRepository.findByVesselIdAndTripId(vesselId, tripId, null, buyerId))
+                .thenReturn(List.of(p1, p2));
+        when(procurementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(speciesLookupService.findSpeciesNamesByIds(any()))
+                .thenReturn(Map.of(species1, "Yellowfin Tuna", species2, "Indian Mackerel"));
+
+        VesselTripProcurementsResponse response = service.generateLotsForVesselAndTrip(
+                vesselId, tripId, buyerId, sellerId, List.of(species1, species2));
+
+        assertThat(response.getTotalRecords()).isEqualTo(2);
+        ProcurementResponse r1 = response.getProcurements().get(0);
+        ProcurementResponse r2 = response.getProcurements().get(1);
+
+        assertThat(r1.getLotId()).startsWith("LOT-20261207-");
+        assertThat(r2.getLotId()).startsWith("LOT-20261207-");
+        assertThat(r1.getLotId()).isNotEqualTo(r2.getLotId());
+        assertThat(r1.getStatus()).isEqualTo("AGENT_RESERVED");
+        assertThat(r1.isLocked()).isTrue();
+        assertThat(r1.getLockedUntil()).isEqualTo(now.plusMinutes(20));
+        assertThat(r1.getConfirmedAt()).isNull();
+    }
+
+    @Test
+    void generateLotsForVesselAndTrip_throwsNotFoundWhenEmpty() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+
+        when(procurementRepository.findByVesselIdAndTripId(vesselId, tripId, null, buyerId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.generateLotsForVesselAndTrip(vesselId, tripId, buyerId, sellerId, List.of(speciesId)))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
     private static void setJwtRole(String role) {
         JsonNode claims = OBJECT_MAPPER.createObjectNode().put("role", role);
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(

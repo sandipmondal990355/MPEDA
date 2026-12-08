@@ -219,6 +219,63 @@ public class ProcurementServiceImpl implements ProcurementService {
         archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, null, now);
 
         List<Procurement> records = procurementRepository.findByVesselIdAndTripId(vesselId, tripId, normalizedStatus, buyerId);
+        return buildVesselTripResponse(vesselId, tripId, records, now);
+    }
+
+    @Override
+    @Transactional
+    public VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId,
+                                                                       UUID tripId,
+                                                                       UUID buyerId,
+                                                                       UUID sellerId,
+                                                                       List<UUID> speciesIds) {
+        if (vesselId == null || tripId == null || buyerId == null || sellerId == null
+                || speciesIds == null || speciesIds.isEmpty()) {
+            throw new BadRequestException("vesselId, tripId, buyerId, sellerId, and at least one speciesId are required");
+        }
+        Set<UUID> targetSpeciesIds = speciesIds.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (targetSpeciesIds.isEmpty()) {
+            throw new BadRequestException("At least one valid speciesId is required");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        List<Procurement> records = procurementRepository.findByVesselIdAndTripId(vesselId, tripId, null, buyerId).stream()
+                .filter(p -> sellerId.equals(p.getSellerId()) && targetSpeciesIds.contains(p.getSpeciesId()))
+                .toList();
+        if (records.isEmpty()) {
+            throw new ResourceNotFoundException(
+                    "No procurement records found for vessel: " + vesselId + ", trip: " + tripId
+                            + ", buyer: " + buyerId + ", seller: " + sellerId + ", speciesIds: " + targetSpeciesIds);
+        }
+
+        // Reuse existing lotId per species if already generated, otherwise assign LOT-YYYYMMDD-XXXXXXXX
+        Map<UUID, String> speciesLotIds = new LinkedHashMap<>();
+        for (Procurement record : records) {
+            if (record.getLotId() != null && !record.getLotId().isBlank()) {
+                speciesLotIds.putIfAbsent(record.getSpeciesId(), record.getLotId());
+            }
+        }
+
+        String datePart = java.time.format.DateTimeFormatter.BASIC_ISO_DATE.format(now.toLocalDate());
+
+        for (Procurement record : records) {
+            String lotId = speciesLotIds.computeIfAbsent(
+                    record.getSpeciesId(),
+                    k -> "LOT-" + datePart + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT)
+            );
+            record.setLotId(lotId);
+        }
+
+        List<Procurement> saved = procurementRepository.saveAll(records);
+        return buildVesselTripResponse(vesselId, tripId, saved, now);
+    }
+
+    private VesselTripProcurementsResponse buildVesselTripResponse(UUID vesselId,
+                                                                   UUID tripId,
+                                                                   List<Procurement> records,
+                                                                   OffsetDateTime now) {
         List<ProcurementResponse> responses = enrichSpeciesNames(
                 records.stream().map(p -> procurementMapper.toResponse(p, now)).toList());
 

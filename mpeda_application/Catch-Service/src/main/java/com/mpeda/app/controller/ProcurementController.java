@@ -252,4 +252,54 @@ public class ProcurementController {
             @RequestParam(value = "procurementId", required = false) UUID procurementId) {
         return ResponseEntity.ok(procurementService.getCancellations(procurementId));
     }
+
+    @Operation(
+            summary = "Generate species-wise lotIds for vessel, trip, buyer, seller & species [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Generates a unique `lotId` (format `LOT-YYYYMMDD-XXXXXXXX`) per species for procurement records matching `vesselId`, `tripId`, `buyerId` (agentId), `sellerId`, and `speciesIds`.
+                    All five fields (`vesselId`, `tripId`, `buyerId`, `sellerId`, `speciesIds`) are mandatory.
+                    Only sets `lotId` without modifying procurement status or reservation locks.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Lot IDs generated successfully"),
+            @ApiResponse(responseCode = "400", description = "Missing or invalid vesselId, tripId, buyerId, sellerId, or speciesIds"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "No procurement records found for the given vesselId, tripId, buyerId, sellerId, and speciesIds")
+    })
+    @PostMapping("/vessel/{vesselId}/trip/{tripId}/generate-lots")
+    public ResponseEntity<VesselTripProcurementsResponse> generateLotsForVesselAndTrip(
+            @Parameter(
+                    description = "UUID of the fishing vessel",
+                    required = true,
+                    example = "33333333-3333-3333-3333-333333333333"
+            )
+            @PathVariable("vesselId") UUID vesselId,
+            @Parameter(
+                    description = "UUID of the fishing trip",
+                    required = true,
+                    example = "94db4b53-628e-4340-bcd4-c028b053daef"
+            )
+            @PathVariable("tripId") UUID tripId,
+            @Parameter(
+                    description = "UUID of the buyer (agentId)",
+                    required = true,
+                    example = "11111111-1111-1111-1111-111111111111"
+            )
+            @RequestParam("buyerId") UUID buyerId,
+            @Parameter(
+                    description = "UUID of the seller (vessel operator / captain)",
+                    required = true,
+                    example = "22222222-2222-2222-2222-222222222222"
+            )
+            @RequestParam("sellerId") UUID sellerId,
+            @Parameter(
+                    description = "One or more species UUIDs to generate lots for",
+                    required = true,
+                    example = "9026192c-c6ad-4164-a952-37ceede32032"
+            )
+            @RequestParam("speciesIds") @jakarta.validation.constraints.NotEmpty(message = "At least one speciesId is required") List<UUID> speciesIds) {
+        return ResponseEntity.ok(procurementService.generateLotsForVesselAndTrip(vesselId, tripId, buyerId, sellerId, speciesIds));
+    }
 }
