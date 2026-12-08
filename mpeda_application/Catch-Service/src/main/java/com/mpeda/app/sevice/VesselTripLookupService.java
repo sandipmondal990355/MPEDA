@@ -29,13 +29,20 @@ public class VesselTripLookupService {
             "SELECT id, vessel_id, owner_id, master_user_id, license_no, snapshot_json " +
             "FROM vessel_profiles WHERE vessel_id IN (:ids)";
 
+    private static final String QUERY_MASTERDATA_VESSELS_BY_IDS =
+            "SELECT id, registration_no, name, imo_no, owner_id, flag_country, license_no, " +
+            "call_sign, home_port, size, address, status " +
+            "FROM vessels WHERE id IN (:ids)";
+
     private static final String QUERY_TRIPS_BY_IDS =
             "SELECT id, trip_no, vessel_id, master_user_id, captain_name, departure_port_id, " +
             "departure_at, arrival_at, expected_return_at, status, fishing_area_code " +
             "FROM trips WHERE id IN (:ids)";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
+    private final NamedParameterJdbcTemplate masterdataJdbcTemplate;
     private final HikariDataSource ownedDataSource;
+    private final HikariDataSource ownedMasterdataDataSource;
     private final ObjectMapper objectMapper;
 
     @Autowired
@@ -43,9 +50,28 @@ public class VesselTripLookupService {
             @Value("${vesseltrip.datasource.url:jdbc:postgresql://10.0.0.221:5432/vessel_trip}") String url,
             @Value("${vesseltrip.datasource.username:postgres}") String username,
             @Value("${vesseltrip.datasource.password:pgadmin}") String password,
+            @Value("${masterdata.datasource.url:jdbc:postgresql://10.0.0.221:5432/masterdata_db}") String masterUrl,
+            @Value("${masterdata.datasource.username:postgres}") String masterUsername,
+            @Value("${masterdata.datasource.password:pgadmin}") String masterPassword,
             ObjectMapper objectMapper) {
+        this.ownedDataSource = buildPool("vesseltrip-lookup-pool", url, username, password);
+        this.jdbcTemplate = new NamedParameterJdbcTemplate(this.ownedDataSource);
+        this.ownedMasterdataDataSource = buildPool("masterdata-vessels-pool", masterUrl, masterUsername, masterPassword);
+        this.masterdataJdbcTemplate = new NamedParameterJdbcTemplate(this.ownedMasterdataDataSource);
+        this.objectMapper = objectMapper;
+    }
+
+    VesselTripLookupService(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.masterdataJdbcTemplate = null;
+        this.ownedDataSource = null;
+        this.ownedMasterdataDataSource = null;
+        this.objectMapper = objectMapper;
+    }
+
+    private static HikariDataSource buildPool(String poolName, String url, String username, String password) {
         HikariConfig config = new HikariConfig();
-        config.setPoolName("vesseltrip-lookup-pool");
+        config.setPoolName(poolName);
         config.setJdbcUrl(url);
         config.setUsername(username);
         config.setPassword(password);
@@ -55,21 +81,16 @@ public class VesselTripLookupService {
         config.setMinimumIdle(0);
         config.setConnectionTimeout(3000);
         config.setInitializationFailTimeout(-1);
-        this.ownedDataSource = new HikariDataSource(config);
-        this.jdbcTemplate = new NamedParameterJdbcTemplate(this.ownedDataSource);
-        this.objectMapper = objectMapper;
-    }
-
-    VesselTripLookupService(NamedParameterJdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.ownedDataSource = null;
-        this.objectMapper = objectMapper;
+        return new HikariDataSource(config);
     }
 
     @PreDestroy
     public void close() {
         if (ownedDataSource != null) {
             ownedDataSource.close();
+        }
+        if (ownedMasterdataDataSource != null) {
+            ownedMasterdataDataSource.close();
         }
     }
 
@@ -80,8 +101,40 @@ public class VesselTripLookupService {
         if (ids.isEmpty()) {
             return Map.of();
         }
+        Map<UUID, VesselInfo> result = new HashMap<>();
+
+        if (masterdataJdbcTemplate != null) {
+            try {
+                masterdataJdbcTemplate.query(
+                        QUERY_MASTERDATA_VESSELS_BY_IDS,
+                        new MapSqlParameterSource("ids", ids),
+                        rs -> {
+                            UUID vesselId = rs.getObject("id", UUID.class);
+                            if (vesselId == null) {
+                                return;
+                            }
+                            Map<String, Object> data = new LinkedHashMap<>();
+                            data.put("vesselId", vesselId);
+                            putIfNotBlank(data, "registrationNo", rs.getString("registration_no"));
+                            putIfNotBlank(data, "name", rs.getString("name"));
+                            putIfNotBlank(data, "imoNo", rs.getString("imo_no"));
+                            UUID ownerId = rs.getObject("owner_id", UUID.class);
+                            putIfNotNull(data, "ownerId", ownerId);
+                            putIfNotBlank(data, "flagCountry", rs.getString("flag_country"));
+                            putIfNotBlank(data, "licenseNo", rs.getString("license_no"));
+                            putIfNotBlank(data, "callSign", rs.getString("call_sign"));
+                            putIfNotNull(data, "homePort", rs.getObject("home_port", UUID.class));
+                            putIfNotBlank(data, "size", rs.getString("size"));
+                            putIfNotBlank(data, "address", rs.getString("address"));
+                            putIfNotBlank(data, "status", rs.getString("status"));
+                            result.put(vesselId, new VesselInfo(data, ownerId != null ? ownerId.toString() : null));
+                        });
+            } catch (Exception ex) {
+                log.warn("Failed to look up vessels from masterdata_db: {}", ex.getMessage());
+            }
+        }
+
         try {
-            Map<UUID, VesselInfo> result = new HashMap<>();
             jdbcTemplate.query(
                     QUERY_VESSELS_BY_IDS,
                     new MapSqlParameterSource("ids", ids),
@@ -90,7 +143,10 @@ public class VesselTripLookupService {
                         if (vesselId == null) {
                             return;
                         }
-                        Map<String, Object> data = new LinkedHashMap<>();
+                        VesselInfo existing = result.get(vesselId);
+                        Map<String, Object> data = existing != null
+                                ? new LinkedHashMap<>(existing.vesselData())
+                                : new LinkedHashMap<>();
                         putIfNotNull(data, "profileId", rs.getObject("id", UUID.class));
                         data.put("vesselId", vesselId);
                         UUID ownerId = rs.getObject("owner_id", UUID.class);
@@ -104,13 +160,15 @@ public class VesselTripLookupService {
                         }
 
                         String owner = extractOwner(snapshot, ownerId);
+                        if (owner == null && existing != null) {
+                            owner = existing.vesselOwner();
+                        }
                         result.put(vesselId, new VesselInfo(data, owner));
                     });
-            return result;
         } catch (Exception ex) {
             log.warn("Failed to look up vessel profiles from vessel_trip DB: {}", ex.getMessage());
-            return Map.of();
         }
+        return result;
     }
 
     public Map<UUID, Map<String, Object>> findTripsByIds(Collection<UUID> tripIds) {
