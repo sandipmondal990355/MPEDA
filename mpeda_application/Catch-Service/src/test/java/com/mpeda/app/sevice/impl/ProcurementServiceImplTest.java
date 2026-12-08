@@ -230,43 +230,61 @@ class ProcurementServiceImplTest {
     }
 
     @Test
-    void confirmProcurement_transitionsReservedToRoleConfirmedAndRemovesLock() {
+    void confirmProcurements_confirmsMultipleReservedRecordsAndRemovesLocks() {
         setJwtRole("AGENT");
 
-        UUID procurementId = UUID.randomUUID();
+        UUID id1 = UUID.randomUUID();
+        UUID id2 = UUID.randomUUID();
         UUID speciesId = UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
 
-        Procurement reserved = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
-                "1000.000", "824.500", "-175.500", "175.500", "AGENT_RESERVED", now.plusMinutes(20));
-        reserved.setId(procurementId);
-        reserved.setLockedAt(now.minusMinutes(10));
-        reserved.setReasons(List.of("Moisture / ice loss"));
+        Procurement p1 = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
+                "1000.000", "400.000", "-600.000", "600.000", "AGENT_RESERVED", now.plusMinutes(20));
+        p1.setId(id1);
+        p1.setLockedAt(now.minusMinutes(10));
 
-        when(procurementRepository.findById(procurementId)).thenReturn(Optional.of(reserved));
-        when(procurementRepository.save(any(Procurement.class))).thenAnswer(inv -> inv.getArgument(0));
+        Procurement p2 = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
+                "1000.000", "300.000", "-700.000", "300.000", "AGENT_RESERVED", now.plusMinutes(25));
+        p2.setId(id2);
+        p2.setLockedAt(now.minusMinutes(5));
+
+        when(procurementRepository.findAllById(Set.of(id1, id2))).thenReturn(List.of(p1, p2));
+        when(procurementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
         when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
                 .thenReturn(Map.of(speciesId, "Yellowfin Tuna"));
 
-        ProcurementResponse response = service.confirmProcurement(procurementId);
+        List<ProcurementResponse> responses = service.confirmProcurements(List.of(id1, id2, id1));
 
-        assertThat(response.getStatus()).isEqualTo("AGENT_CONFIRMED");
-        assertThat(response.isLocked()).isFalse();
-        assertThat(response.getLockedAt()).isNull();
-        assertThat(response.getLockedUntil()).isNull();
-        assertThat(response.getConfirmedAt()).isEqualTo(now);
-        assertThat(response.getReasons()).containsExactly("Moisture / ice loss");
+        assertThat(responses).hasSize(2);
+        assertThat(responses).allSatisfy(resp -> {
+            assertThat(resp.getStatus()).isEqualTo("AGENT_CONFIRMED");
+            assertThat(resp.isLocked()).isFalse();
+            assertThat(resp.getLockedAt()).isNull();
+            assertThat(resp.getLockedUntil()).isNull();
+            assertThat(resp.getConfirmedAt()).isEqualTo(now);
+            assertThat(resp.getSpeciesName()).isEqualTo("Yellowfin Tuna");
+        });
     }
 
     @Test
-    void confirmProcurement_guardsAlreadyConfirmedAndExpired() {
+    void confirmProcurements_validatesEmptyMissingConfirmedAndExpired() {
+        assertThatThrownBy(() -> service.confirmProcurements(List.of()))
+                .isInstanceOf(BadRequestException.class);
+
+        UUID missingId = UUID.randomUUID();
+        when(procurementRepository.findAllById(Set.of(missingId))).thenReturn(List.of());
+        when(procurementCancellationRepository.existsByProcurementId(missingId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmProcurements(List.of(missingId)))
+                .isInstanceOf(ResourceNotFoundException.class);
+
         UUID confirmedId = UUID.randomUUID();
         Procurement confirmed = new Procurement();
         confirmed.setId(confirmedId);
         confirmed.setStatus("AGENT_CONFIRMED");
-        when(procurementRepository.findById(confirmedId)).thenReturn(Optional.of(confirmed));
+        when(procurementRepository.findAllById(Set.of(confirmedId))).thenReturn(List.of(confirmed));
 
-        assertThatThrownBy(() -> service.confirmProcurement(confirmedId))
+        assertThatThrownBy(() -> service.confirmProcurements(List.of(confirmedId)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("already confirmed");
 
@@ -275,14 +293,11 @@ class ProcurementServiceImplTest {
         Procurement expired = procurement(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 "1000.000", "300.000", "-700.000", "500.000", "AGENT_RESERVED", now.minusMinutes(1));
         expired.setId(expiredId);
-        when(procurementRepository.findById(expiredId)).thenReturn(Optional.of(expired));
-        when(procurementCancellationRepository.existsByProcurementId(expiredId)).thenReturn(false);
+        when(procurementRepository.findAllById(Set.of(expiredId))).thenReturn(List.of(expired));
 
-        assertThatThrownBy(() -> service.confirmProcurement(expiredId))
+        assertThatThrownBy(() -> service.confirmProcurements(List.of(expiredId)))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("expired");
-        verify(procurementCancellationRepository).saveAll(any());
-        verify(procurementRepository).deleteAllInBatch(List.of(expired));
     }
 
     @Test
@@ -795,6 +810,88 @@ class ProcurementServiceImplTest {
         assertThat(result.getLots().get(0).getSpeciesName()).isEqualTo("Indian mackerel");
         assertThat(result.getLots().get(0).getSeller()).containsEntry("fullName", "Seller One");
         assertThat(result.getLots().get(0).getCatchRecord()).containsEntry("catchNo", "CAT-20261207-ABC123");
+    }
+
+    @Test
+    void getByLotId_enrichesVesselTripBuyerSellerSpeciesAndCatchDetails() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        String lotId = "LOT-20261208-A1B2C3D4";
+
+        Procurement p = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
+                "10.000", "AGENT_CONFIRMED", null);
+        p.setBuyerId(buyerId);
+        p.setSellerId(sellerId);
+        p.setCatchId(catchId);
+        p.setLotId(lotId);
+
+        CatchRecord cr = catchRecord(catchId, tripId, speciesId, "250.000", CatchStatus.SUBMITTED);
+        ProcurementLookupService lookupService = mock(ProcurementLookupService.class);
+        ProcurementServiceImpl enrichedService = new ProcurementServiceImpl(
+                procurementRepository,
+                procurementCancellationRepository,
+                catchRepository,
+                new ProcurementMapper(),
+                speciesLookupService,
+                lookupService,
+                FIXED_CLOCK
+        );
+
+        when(procurementRepository.findByLotId(lotId)).thenReturn(List.of(p));
+        when(lookupService.findVesselById(vesselId)).thenReturn(Map.of(
+                "vesselId", vesselId,
+                "name", "FV Sagar Jyoti",
+                "registrationNo", "IND-KL-01"
+        ));
+        when(lookupService.findTripById(tripId)).thenReturn(Map.of(
+                "tripId", tripId,
+                "tripNo", "TRP-20261204-620BD7",
+                "captainName", "R. Menon"
+        ));
+        when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
+                buyerId, Map.of("fullName", "Buyer One"),
+                sellerId, Map.of("fullName", "Seller One")
+        ));
+        when(lookupService.findSpeciesByIds(Set.of(speciesId))).thenReturn(Map.of(
+                speciesId, Map.of("speciesId", speciesId, "faoCode", "RAG", "commonName", "Indian mackerel", "speciesName", "Indian mackerel")
+        ));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
+                .thenReturn(Map.of(speciesId, "Indian mackerel"));
+        when(catchRepository.findAllById(Set.of(catchId))).thenReturn(List.of(cr));
+
+        var result = enrichedService.getByLotId(lotId);
+
+        assertThat(result.getLotId()).isEqualTo(lotId);
+        assertThat(result.getVesselId()).isEqualTo(vesselId);
+        assertThat(result.getVesselName()).isEqualTo("FV Sagar Jyoti");
+        assertThat(result.getVessel()).containsEntry("registrationNo", "IND-KL-01");
+        assertThat(result.getTripId()).isEqualTo(tripId);
+        assertThat(result.getTripNo()).isEqualTo("TRP-20261204-620BD7");
+        assertThat(result.getTrip()).containsEntry("captainName", "R. Menon");
+        assertThat(result.getBuyerId()).isEqualTo(buyerId);
+        assertThat(result.getBuyer()).containsEntry("fullName", "Buyer One");
+        assertThat(result.getSellerId()).isEqualTo(sellerId);
+        assertThat(result.getSeller()).containsEntry("fullName", "Seller One");
+        assertThat(result.getSpeciesId()).isEqualTo(speciesId);
+        assertThat(result.getSpeciesName()).isEqualTo("Indian mackerel");
+        assertThat(result.getSpecies()).containsEntry("faoCode", "RAG");
+        assertThat(result.getTotalRecords()).isEqualTo(1);
+        assertThat(result.getTotalEstimatedWeight()).isEqualByComparingTo("250.000");
+        assertThat(result.getTotalActualWeight()).isEqualByComparingTo("240.000");
+        assertThat(result.getTotalVariance()).isEqualByComparingTo("-10.000");
+        assertThat(result.getTotalAvailableQuantity()).isEqualByComparingTo("10.000");
+        assertThat(result.getProcurements()).hasSize(1);
+        assertThat(result.getProcurements().get(0).getCatchRecord()).containsEntry("catchNo", "CAT-20261207-ABC123");
+
+        when(procurementRepository.findByLotId("LOT-MISSING")).thenReturn(List.of());
+        assertThatThrownBy(() -> enrichedService.getByLotId("LOT-MISSING"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> enrichedService.getByLotId("  "))
+                .isInstanceOf(BadRequestException.class);
     }
 
     private static void setJwtRole(String role) {

@@ -38,6 +38,12 @@ public class ProcurementLookupService {
             "registration_number, organization_details, home_port, status " +
             "FROM users WHERE id IN (:ids)";
 
+    private static final String QUERY_SPECIES_BY_IDS =
+            "SELECT id, faocode, common_name, scientific_name, active FROM species WHERE id IN (:ids)";
+
+    private static final String QUERY_HARBOUR_BY_ID =
+            "SELECT id, code, name, state, country FROM harbours WHERE id = :id";
+
     private final NamedParameterJdbcTemplate masterdataJdbc;
     private final NamedParameterJdbcTemplate vesseltripJdbc;
     private final NamedParameterJdbcTemplate identityJdbc;
@@ -117,6 +123,15 @@ public class ProcurementLookupService {
                 putIfNotBlank(data, "address", rs.getString("address"));
                 putIfNotBlank(data, "status", rs.getString("status"));
             });
+            Object homePortObj = data.get("homePort");
+            if (homePortObj instanceof UUID homePortId) {
+                Map<String, Object> harbour = findHarbourById(homePortId);
+                if (!harbour.isEmpty()) {
+                    putIfNotBlank(data, "homePortName", (String) harbour.get("name"));
+                    putIfNotBlank(data, "homePortCode", (String) harbour.get("code"));
+                    putIfNotBlank(data, "homePortState", (String) harbour.get("state"));
+                }
+            }
             return data;
         } catch (Exception ex) {
             log.warn("Failed to look up vessel {} from masterdata_db: {}", vesselId, ex.getMessage());
@@ -143,6 +158,15 @@ public class ProcurementLookupService {
                 putIfNotBlank(data, "status", rs.getString("status"));
                 putIfNotBlank(data, "fishingAreaCode", rs.getString("fishing_area_code"));
             });
+            Object depPortObj = data.get("departurePortId");
+            if (depPortObj instanceof UUID depPortId) {
+                Map<String, Object> harbour = findHarbourById(depPortId);
+                if (!harbour.isEmpty()) {
+                    putIfNotBlank(data, "departurePortName", (String) harbour.get("name"));
+                    putIfNotBlank(data, "departurePortCode", (String) harbour.get("code"));
+                    putIfNotBlank(data, "departurePortState", (String) harbour.get("state"));
+                }
+            }
             return data;
         } catch (Exception ex) {
             log.warn("Failed to look up trip {} from vessel_trip DB: {}", tripId, ex.getMessage());
@@ -188,6 +212,61 @@ public class ProcurementLookupService {
             return users;
         } catch (Exception ex) {
             log.warn("Failed to look up users from Identity-Service DB: {}", ex.getMessage());
+            return Map.of();
+        }
+    }
+
+    public Map<UUID, Map<String, Object>> findSpeciesByIds(Collection<UUID> speciesIds) {
+        if (speciesIds == null || speciesIds.isEmpty() || masterdataJdbc == null) {
+            return Map.of();
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (UUID id : speciesIds) {
+            if (id != null) ids.add(id);
+        }
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            Map<UUID, Map<String, Object>> speciesMap = new HashMap<>();
+            masterdataJdbc.query(QUERY_SPECIES_BY_IDS, new MapSqlParameterSource("ids", ids), rs -> {
+                UUID id = rs.getObject("id", UUID.class);
+                if (id == null) return;
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("speciesId", id);
+                putIfNotBlank(data, "faoCode", rs.getString("faocode"));
+                String commonName = rs.getString("common_name");
+                String scientificName = rs.getString("scientific_name");
+                putIfNotBlank(data, "commonName", commonName);
+                putIfNotBlank(data, "scientificName", scientificName);
+                String displayName = (commonName != null && !commonName.isBlank()) ? commonName.trim() : scientificName;
+                putIfNotBlank(data, "speciesName", displayName);
+                data.put("active", rs.getBoolean("active"));
+                speciesMap.put(id, data);
+            });
+            return speciesMap;
+        } catch (Exception ex) {
+            log.warn("Failed to look up species details from masterdata_db: {}", ex.getMessage());
+            return Map.of();
+        }
+    }
+
+    public Map<String, Object> findHarbourById(UUID harbourId) {
+        if (harbourId == null || masterdataJdbc == null) {
+            return Map.of();
+        }
+        try {
+            Map<String, Object> data = new LinkedHashMap<>();
+            masterdataJdbc.query(QUERY_HARBOUR_BY_ID, new MapSqlParameterSource("id", harbourId), rs -> {
+                data.put("harbourId", rs.getObject("id", UUID.class));
+                putIfNotBlank(data, "code", rs.getString("code"));
+                putIfNotBlank(data, "name", rs.getString("name"));
+                putIfNotBlank(data, "state", rs.getString("state"));
+                putIfNotBlank(data, "country", rs.getString("country"));
+            });
+            return data;
+        } catch (Exception ex) {
+            log.warn("Failed to look up harbour {} from masterdata_db: {}", harbourId, ex.getMessage());
             return Map.of();
         }
     }

@@ -6,6 +6,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotItemResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
@@ -125,31 +126,42 @@ class ProcurementControllerTest {
     }
 
     @Test
-    void confirmProcurement_returnsConfirmedStatusWithoutLock() throws Exception {
-        UUID procurementId = UUID.randomUUID();
+    void confirmProcurements_acceptsQueryParamArrayAndReturnsConfirmedList() throws Exception {
+        UUID id1 = UUID.randomUUID();
+        UUID id2 = UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.of(2026, 12, 8, 12, 30, 0, 0, ZoneOffset.UTC);
 
-        ProcurementResponse response = ProcurementResponse.builder()
-                .id(procurementId)
-                .status("AGENT_CONFIRMED")
-                .locked(false)
-                .lockedAt(null)
-                .lockedUntil(null)
-                .confirmedAt(now)
-                .reasons(List.of("Moisture / ice loss"))
-                .build();
+        List<ProcurementResponse> responses = List.of(
+                ProcurementResponse.builder()
+                        .id(id1)
+                        .status("AGENT_CONFIRMED")
+                        .locked(false)
+                        .confirmedAt(now)
+                        .build(),
+                ProcurementResponse.builder()
+                        .id(id2)
+                        .status("AGENT_CONFIRMED")
+                        .locked(false)
+                        .confirmedAt(now)
+                        .build()
+        );
 
-        when(procurementService.confirmProcurement(procurementId)).thenReturn(response);
+        when(procurementService.confirmProcurements(List.of(id1, id2))).thenReturn(responses);
 
-        mockMvc.perform(post("/api/v1/procurements/{procurementId}/confirm", procurementId))
+        mockMvc.perform(post("/api/v1/procurements/confirm")
+                        .param("procurementIds", id1.toString(), id2.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(procurementId.toString()))
-                .andExpect(jsonPath("$.status").value("AGENT_CONFIRMED"))
-                .andExpect(jsonPath("$.locked").value(false))
-                .andExpect(jsonPath("$.lockedAt").doesNotExist())
-                .andExpect(jsonPath("$.lockedUntil").doesNotExist());
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(id1.toString()))
+                .andExpect(jsonPath("$[0].status").value("AGENT_CONFIRMED"))
+                .andExpect(jsonPath("$[0].locked").value(false))
+                .andExpect(jsonPath("$[1].id").value(id2.toString()))
+                .andExpect(jsonPath("$[1].status").value("AGENT_CONFIRMED"));
 
-        verify(procurementService).confirmProcurement(procurementId);
+        verify(procurementService).confirmProcurements(List.of(id1, id2));
+
+        mockMvc.perform(post("/api/v1/procurements/confirm"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -414,5 +426,67 @@ class ProcurementControllerTest {
                 .andExpect(jsonPath("$.lots[0].speciesName").value("Indian mackerel"))
                 .andExpect(jsonPath("$.lots[0].seller.fullName").value("Akash Kamble"))
                 .andExpect(jsonPath("$.lots[0].catchRecord.catchNo").value("CAT-20261203-DBF498"));
+    }
+
+    @Test
+    void getByLotId_returnsEnrichedLotDetailsOr404() throws Exception {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        String lotId = "LOT-20261208-A1B2C3D4";
+
+        LotDetailsResponse response = LotDetailsResponse.builder()
+                .lotId(lotId)
+                .vesselId(vesselId)
+                .vesselName("FV Sagar Jyoti")
+                .vessel(Map.of("name", "FV Sagar Jyoti", "registrationNo", "IND-KL-01"))
+                .tripId(tripId)
+                .tripNo("TRP-20261204-620BD7")
+                .trip(Map.of("tripNo", "TRP-20261204-620BD7", "captainName", "R. Menon"))
+                .buyerId(buyerId)
+                .buyer(Map.of("fullName", "Agent One"))
+                .sellerId(sellerId)
+                .seller(Map.of("fullName", "Akash Kamble"))
+                .speciesId(speciesId)
+                .speciesName("Indian mackerel")
+                .species(Map.of("faoCode", "RAG", "commonName", "Indian mackerel"))
+                .totalRecords(1)
+                .totalEstimatedWeight(new BigDecimal("250.000"))
+                .totalActualWeight(new BigDecimal("240.000"))
+                .totalVariance(new BigDecimal("-10.000"))
+                .totalAvailableQuantity(new BigDecimal("10.000"))
+                .procurements(List.of(CatchLotItemResponse.builder()
+                        .procurementId(UUID.randomUUID())
+                        .lotId(lotId)
+                        .speciesId(speciesId)
+                        .speciesName("Indian mackerel")
+                        .actualWeight(new BigDecimal("240.000"))
+                        .build()))
+                .build();
+
+        when(procurementService.getByLotId(lotId)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/procurements/lot/{lotId}", lotId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lotId").value(lotId))
+                .andExpect(jsonPath("$.vesselName").value("FV Sagar Jyoti"))
+                .andExpect(jsonPath("$.vessel.registrationNo").value("IND-KL-01"))
+                .andExpect(jsonPath("$.tripNo").value("TRP-20261204-620BD7"))
+                .andExpect(jsonPath("$.trip.captainName").value("R. Menon"))
+                .andExpect(jsonPath("$.buyer.fullName").value("Agent One"))
+                .andExpect(jsonPath("$.seller.fullName").value("Akash Kamble"))
+                .andExpect(jsonPath("$.speciesName").value("Indian mackerel"))
+                .andExpect(jsonPath("$.species.faoCode").value("RAG"))
+                .andExpect(jsonPath("$.totalRecords").value(1))
+                .andExpect(jsonPath("$.totalActualWeight").value(240.0))
+                .andExpect(jsonPath("$.procurements[0].lotId").value(lotId));
+
+        when(procurementService.getByLotId("LOT-MISSING"))
+                .thenThrow(new ResourceNotFoundException("Procurement lot not found"));
+
+        mockMvc.perform(get("/api/v1/procurements/lot/{lotId}", "LOT-MISSING"))
+                .andExpect(status().isNotFound());
     }
 }

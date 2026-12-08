@@ -4,6 +4,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
@@ -15,7 +16,7 @@ public interface ProcurementService {
 
     ProcurementResponse createProcurement(CreateProcurementRequest request);
 
-    ProcurementResponse confirmProcurement(UUID procurementId);
+    List<ProcurementResponse> confirmProcurements(List<UUID> procurementIds);
 
     VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                   UUID tripId,
@@ -31,6 +32,8 @@ public interface ProcurementService {
     VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId, UUID tripId, UUID buyerId, UUID sellerId, List<UUID> speciesIds);
 
     CatchLotsSummaryResponse getLotsByVesselTripAndBuyer(UUID vesselId, UUID tripId, UUID buyerId);
+
+    LotDetailsResponse getByLotId(String lotId);
 
     int releaseExpiredLocks();
 }

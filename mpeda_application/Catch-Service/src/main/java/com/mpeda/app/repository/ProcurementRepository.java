@@ -51,6 +51,14 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
 
     @Query("""
             select p from Procurement p
+            where p.lotId is not null
+              and upper(trim(p.lotId)) = upper(trim(:lotId))
+            order by p.createdAt asc
+            """)
+    List<Procurement> findByLotId(@Param("lotId") String lotId);
+
+    @Query("""
+            select p from Procurement p
             where p.catchId = :catchId
               and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
             """)

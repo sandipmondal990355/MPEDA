@@ -4,6 +4,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
@@ -19,6 +20,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -98,29 +103,33 @@ public class ProcurementController {
     }
 
     @Operation(
-            summary = "Confirm a reserved procurement and remove lock [🔒 ANY_STAKEHOLDER]",
+            summary = "Confirm one or more reserved procurements and remove locks [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Confirms an active reserved procurement (`*_RESERVED` or `RESERVED`), updates its status to `<ROLE>_CONFIRMED` (e.g., `AGENT_CONFIRMED`)
-                    using the JWT `role` claim (or converting `<ROLE>_RESERVED` -> `<ROLE>_CONFIRMED`), and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
+                    Confirms one or more active reserved procurements (`*_RESERVED` or `RESERVED`) passed via the `procurementIds` query parameter (1 to 50),
+                    updates each status to `<ROLE>_CONFIRMED` (e.g., `AGENT_CONFIRMED`) using the JWT `role` claim (or converting `<ROLE>_RESERVED` -> `<ROLE>_CONFIRMED`),
+                    and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
                     """
     )
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Procurement confirmed and lock removed successfully"),
-            @ApiResponse(responseCode = "400", description = "Invalid procurementId"),
+            @ApiResponse(responseCode = "200", description = "Procurements confirmed and locks removed successfully"),
+            @ApiResponse(responseCode = "400", description = "Validation failed - procurementIds must contain 1 to 50 valid UUIDs"),
             @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
             @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
-            @ApiResponse(responseCode = "404", description = "Procurement record not found"),
-            @ApiResponse(responseCode = "409", description = "Conflict - Procurement is already confirmed, already cancelled, or reservation lock expired")
+            @ApiResponse(responseCode = "404", description = "One or more procurementId values not found"),
+            @ApiResponse(responseCode = "409", description = "Conflict - One or more procurements are already confirmed, already cancelled, or expired")
     })
-    @PostMapping("/{procurementId}/confirm")
-    public ResponseEntity<ProcurementResponse> confirmProcurement(
+    @PostMapping("/confirm")
+    public ResponseEntity<List<ProcurementResponse>> confirmProcurements(
             @Parameter(
-                    description = "UUID of the reserved procurement to confirm",
+                    description = "One or more procurement UUIDs to confirm",
                     required = true,
                     example = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
             )
-            @PathVariable("procurementId") UUID procurementId) {
-        return ResponseEntity.ok(procurementService.confirmProcurement(procurementId));
+            @RequestParam("procurementIds")
+            @NotEmpty(message = "At least one procurementId is required")
+            @Size(min = 1, max = 50)
+            List<@NotNull(message = "procurementId must not be null") UUID> procurementIds) {
+        return ResponseEntity.ok(procurementService.confirmProcurements(procurementIds));
     }
 
     @Operation(
@@ -338,5 +347,35 @@ public class ProcurementController {
             )
             @PathVariable("buyerId") UUID buyerId) {
         return ResponseEntity.ok(procurementService.getLotsByVesselTripAndBuyer(vesselId, tripId, buyerId));
+    }
+
+    @Operation(
+            summary = "Get procurement lot details by lotId [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Looks up procurement record(s) by `lotId` in the `procurement` table and enriches the response with full cross-service details:
+                    - Vessel (`vesselName` and full `vessel` details from `masterdata_db.vessels` & `harbours`)
+                    - Trip (`tripNo` and full `trip` details from `vessel_trip.trips` & `harbours`)
+                    - Buyer (`buyer` details from `Identity-Service.users`)
+                    - Seller (`seller` details from `Identity-Service.users`)
+                    - Species (`speciesName` and full `species` details from `masterdata_db.species`)
+                    - Catch records (`catchRecord` details from `catch_records`)
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Lot details retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Blank or invalid lotId"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "No procurement records found for the given lotId")
+    })
+    @GetMapping("/lot/{lotId}")
+    public ResponseEntity<LotDetailsResponse> getByLotId(
+            @Parameter(
+                    description = "Generated procurement lot identifier",
+                    required = true,
+                    example = "LOT-20261208-A1B2C3D4"
+            )
+            @PathVariable("lotId") @NotBlank(message = "lotId is required") String lotId) {
+        return ResponseEntity.ok(procurementService.getByLotId(lotId));
     }
 }

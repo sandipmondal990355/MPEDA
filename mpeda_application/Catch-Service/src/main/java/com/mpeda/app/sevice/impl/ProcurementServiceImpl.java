@@ -5,6 +5,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotItemResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
@@ -185,36 +186,58 @@ public class ProcurementServiceImpl implements ProcurementService {
 
     @Override
     @Transactional
-    public ProcurementResponse confirmProcurement(UUID procurementId) {
-        OffsetDateTime now = OffsetDateTime.now(clock);
-        Procurement entity = procurementRepository.findById(procurementId)
-                .orElseThrow(() -> {
-                    if (procurementCancellationRepository.existsByProcurementId(procurementId)) {
-                        return new ConflictException("Procurement " + procurementId + " is already cancelled");
-                    }
-                    return ResourceNotFoundException.of("Procurement", procurementId);
-                });
-
-        if (ProcurementStatus.isConfirmedStatus(entity.getStatus())) {
-            throw new ConflictException("Procurement " + procurementId + " is already confirmed");
+    public List<ProcurementResponse> confirmProcurements(List<UUID> procurementIds) {
+        if (procurementIds == null || procurementIds.isEmpty()) {
+            throw new BadRequestException("At least one procurementId is required");
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (UUID id : procurementIds) {
+            if (id == null) {
+                throw new BadRequestException("procurementIds must not contain null values");
+            }
+            ids.add(id);
         }
 
-        if (entity.getLockedUntil() != null && !entity.getLockedUntil().isAfter(now)) {
-            archiveAndDeleteCancelledProcurements(List.of(entity), EXPIRED_LOCK_REASON, null, now);
-            throw new ConflictException("Procurement " + procurementId
-                    + " reservation lock has expired and was cancelled");
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Map<UUID, Procurement> byId = new LinkedHashMap<>();
+        for (Procurement p : procurementRepository.findAllById(ids)) {
+            byId.put(p.getId(), p);
+        }
+
+        for (UUID id : ids) {
+            Procurement entity = byId.get(id);
+            if (entity == null) {
+                if (procurementCancellationRepository.existsByProcurementId(id)) {
+                    throw new ConflictException("Procurement " + id + " is already cancelled");
+                }
+                throw ResourceNotFoundException.of("Procurement", id);
+            }
+            if (ProcurementStatus.isConfirmedStatus(entity.getStatus())) {
+                throw new ConflictException("Procurement " + id + " is already confirmed");
+            }
+            if (entity.getLockedUntil() != null && !entity.getLockedUntil().isAfter(now)) {
+                throw new ConflictException("Procurement " + id + " reservation lock has expired");
+            }
         }
 
         String jwtRole = SecurityUtils.getCurrentJwtRole().orElse(null);
-        String confirmedStatus = ProcurementStatus.toConfirmedFromReserved(entity.getStatus(), jwtRole);
+        List<Procurement> toSave = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            toSave.add(applyConfirmation(byId.get(id), jwtRole, now));
+        }
+        List<Procurement> saved = procurementRepository.saveAll(toSave);
+        return enrichSpeciesNames(saved.stream()
+                .map(p -> procurementMapper.toResponse(p, now))
+                .toList());
+    }
 
+    private Procurement applyConfirmation(Procurement entity, String jwtRole, OffsetDateTime now) {
+        String confirmedStatus = ProcurementStatus.toConfirmedFromReserved(entity.getStatus(), jwtRole);
         entity.setStatus(confirmedStatus);
         entity.setLockedAt(null);
         entity.setLockedUntil(null);
         entity.setConfirmedAt(now);
-
-        Procurement saved = procurementRepository.save(entity);
-        return enrichSpeciesName(procurementMapper.toResponse(saved, now));
+        return entity;
     }
 
     @Override
@@ -324,7 +347,120 @@ public class ProcurementServiceImpl implements ProcurementService {
             }
         }
 
-        List<CatchLotItemResponse> lots = records.stream().map(p -> {
+        List<CatchLotItemResponse> lots = mapToCatchLotItems(records, speciesNames, catchRecords, users, now);
+
+        return CatchLotsSummaryResponse.builder()
+                .vesselId(vesselId)
+                .vessel(vessel)
+                .tripId(tripId)
+                .trip(trip)
+                .buyerId(buyerId)
+                .buyer(users.getOrDefault(buyerId, Map.of()))
+                .totalLots(lots.size())
+                .totalActualWeight(QuantityUtils.qty(totalActual))
+                .lots(lots)
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public LotDetailsResponse getByLotId(String lotId) {
+        if (lotId == null || lotId.isBlank()) {
+            throw new BadRequestException("lotId is required");
+        }
+        String normalizedLotId = lotId.trim();
+        List<Procurement> records = procurementRepository.findByLotId(normalizedLotId);
+        if (records.isEmpty()) {
+            throw new ResourceNotFoundException("Procurement lot not found with lotId: " + normalizedLotId);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Procurement primary = records.get(0);
+        UUID vesselId = primary.getVesselId();
+        UUID tripId = primary.getTripId();
+        UUID buyerId = primary.getBuyerId();
+        UUID sellerId = primary.getSellerId();
+        UUID speciesId = primary.getSpeciesId();
+
+        Map<String, Object> vessel = procurementLookupService != null
+                ? procurementLookupService.findVesselById(vesselId) : Map.of();
+        Map<String, Object> trip = procurementLookupService != null
+                ? procurementLookupService.findTripById(tripId) : Map.of();
+
+        Set<UUID> userIds = new LinkedHashSet<>();
+        Set<UUID> speciesIds = new LinkedHashSet<>();
+        Set<UUID> catchIds = new LinkedHashSet<>();
+        BigDecimal totalEstimated = BigDecimal.ZERO;
+        BigDecimal totalActual = BigDecimal.ZERO;
+        BigDecimal totalVariance = BigDecimal.ZERO;
+        BigDecimal totalAvailable = BigDecimal.ZERO;
+
+        for (Procurement p : records) {
+            if (p.getBuyerId() != null) userIds.add(p.getBuyerId());
+            if (p.getSellerId() != null) userIds.add(p.getSellerId());
+            if (p.getSpeciesId() != null) speciesIds.add(p.getSpeciesId());
+            if (p.getCatchId() != null) catchIds.add(p.getCatchId());
+            if (p.getEstimatedWeightByCaptain() != null) totalEstimated = totalEstimated.add(p.getEstimatedWeightByCaptain());
+            if (p.getActualWeight() != null) totalActual = totalActual.add(p.getActualWeight());
+            if (p.getVariance() != null) totalVariance = totalVariance.add(p.getVariance());
+            if (p.getAvailableQuantity() != null) totalAvailable = totalAvailable.add(p.getAvailableQuantity());
+        }
+
+        Map<UUID, Map<String, Object>> users = procurementLookupService != null
+                ? procurementLookupService.findUsersByIds(userIds) : Map.of();
+        Map<UUID, Map<String, Object>> speciesDetailsById = procurementLookupService != null
+                ? procurementLookupService.findSpeciesByIds(speciesIds) : Map.of();
+        Map<UUID, String> speciesNames = new HashMap<>(speciesIds.isEmpty()
+                ? Map.of() : speciesLookupService.findSpeciesNamesByIds(speciesIds));
+        for (Map.Entry<UUID, Map<String, Object>> entry : speciesDetailsById.entrySet()) {
+            Object resolvedName = entry.getValue().get("speciesName");
+            if (resolvedName instanceof String name && !name.isBlank()) {
+                speciesNames.putIfAbsent(entry.getKey(), name);
+            }
+        }
+
+        Map<UUID, Map<String, Object>> catchRecords = new HashMap<>();
+        if (!catchIds.isEmpty()) {
+            for (CatchRecord cr : catchRepository.findAllById(catchIds)) {
+                catchRecords.put(cr.getId(), toCatchMap(cr));
+            }
+        }
+
+        List<CatchLotItemResponse> items = mapToCatchLotItems(records, speciesNames, catchRecords, users, now);
+        Map<String, Object> primarySpecies = speciesDetailsById.getOrDefault(speciesId, Map.of());
+        String vesselName = vessel.get("name") instanceof String s ? s : null;
+        String tripNo = trip.get("tripNo") instanceof String s ? s : null;
+
+        return LotDetailsResponse.builder()
+                .lotId(primary.getLotId())
+                .vesselId(vesselId)
+                .vesselName(vesselName)
+                .vessel(vessel)
+                .tripId(tripId)
+                .tripNo(tripNo)
+                .trip(trip)
+                .buyerId(buyerId)
+                .buyer(users.getOrDefault(buyerId, Map.of()))
+                .sellerId(sellerId)
+                .seller(users.getOrDefault(sellerId, Map.of()))
+                .speciesId(speciesId)
+                .speciesName(speciesNames.get(speciesId))
+                .species(primarySpecies)
+                .totalRecords(items.size())
+                .totalEstimatedWeight(QuantityUtils.qty(totalEstimated))
+                .totalActualWeight(QuantityUtils.qty(totalActual))
+                .totalVariance(QuantityUtils.qty(totalVariance))
+                .totalAvailableQuantity(QuantityUtils.qty(totalAvailable))
+                .procurements(items)
+                .build();
+    }
+
+    private List<CatchLotItemResponse> mapToCatchLotItems(List<Procurement> records,
+                                                            Map<UUID, String> speciesNames,
+                                                            Map<UUID, Map<String, Object>> catchRecords,
+                                                            Map<UUID, Map<String, Object>> users,
+                                                            OffsetDateTime now) {
+        return records.stream().map(p -> {
             boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
                     && p.getLockedUntil() != null
                     && p.getLockedUntil().isAfter(now);
@@ -350,18 +486,6 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .updatedAt(p.getUpdatedAt())
                     .build();
         }).toList();
-
-        return CatchLotsSummaryResponse.builder()
-                .vesselId(vesselId)
-                .vessel(vessel)
-                .tripId(tripId)
-                .trip(trip)
-                .buyerId(buyerId)
-                .buyer(users.getOrDefault(buyerId, Map.of()))
-                .totalLots(lots.size())
-                .totalActualWeight(QuantityUtils.qty(totalActual))
-                .lots(lots)
-                .build();
     }
 
     private static Map<String, Object> toCatchMap(CatchRecord cr) {
