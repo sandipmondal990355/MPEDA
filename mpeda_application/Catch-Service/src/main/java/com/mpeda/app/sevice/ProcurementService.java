@@ -27,5 +27,7 @@ public interface ProcurementService {
 
     List<ProcurementCancellationResponse> getCancellations(UUID procurementId);
 
+    VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId, UUID tripId, UUID buyerId, UUID sellerId, List<UUID> speciesIds);
+
     int releaseExpiredLocks();
 }

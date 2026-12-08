@@ -38,6 +38,7 @@ public class ProcurementMapper {
                 .lockedAt(entity.getLockedAt())
                 .lockedUntil(entity.getLockedUntil())
                 .confirmedAt(entity.getConfirmedAt())
+                .lotId(entity.getLotId())
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();

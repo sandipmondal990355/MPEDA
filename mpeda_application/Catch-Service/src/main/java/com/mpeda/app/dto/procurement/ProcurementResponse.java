@@ -80,6 +80,9 @@ public class ProcurementResponse {
     @Schema(description = "Timestamp when the procurement was confirmed", example = "2026-12-07T11:55:00Z")
     private OffsetDateTime confirmedAt;
 
+    @Schema(description = "Generated species-wise catch lot identifier", example = "LOT-20261208-A1B2C3D4")
+    private String lotId;
+
     @Schema(description = "Creation timestamp", example = "2026-12-07T11:45:00Z")
     private OffsetDateTime createdAt;
 
