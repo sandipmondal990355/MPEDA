@@ -52,7 +52,7 @@ class ProcurementControllerTest {
     }
 
     @Test
-    void createProcurement_returnsCreatedWithRoleReservedStatusAndLockMetadata() throws Exception {
+    void createProcurement_returnsCreatedWithRoleReservedStatusAndReasonsList() throws Exception {
         UUID procurementId = UUID.randomUUID();
         UUID buyerId = UUID.randomUUID();
         UUID sellerId = UUID.randomUUID();
@@ -75,7 +75,7 @@ class ProcurementControllerTest {
                 .actualWeight(new BigDecimal("824.500"))
                 .variance(new BigDecimal("-175.500"))
                 .availableQuantity(new BigDecimal("175.500"))
-                .remarks("Moisture / ice loss")
+                .reasons(List.of("Moisture / ice loss", "Sorting trim"))
                 .status("AGENT_RESERVED")
                 .locked(true)
                 .lockedAt(now)
@@ -94,7 +94,7 @@ class ProcurementControllerTest {
                 .estimatedWeightByCaptain(new BigDecimal("1000.000"))
                 .actualWeight(new BigDecimal("824.500"))
                 .availableQuantity(new BigDecimal("175.500"))
-                .remarks("Moisture / ice loss")
+                .reasons(List.of("Moisture / ice loss", "Sorting trim"))
                 .build();
 
         mockMvc.perform(post("/api/v1/procurements")
@@ -106,6 +106,9 @@ class ProcurementControllerTest {
                 .andExpect(jsonPath("$.status").value("AGENT_RESERVED"))
                 .andExpect(jsonPath("$.locked").value(true))
                 .andExpect(jsonPath("$.variance").value(-175.5))
+                .andExpect(jsonPath("$.reasons[0]").value("Moisture / ice loss"))
+                .andExpect(jsonPath("$.reasons[1]").value("Sorting trim"))
+                .andExpect(jsonPath("$.remarks").doesNotExist())
                 .andExpect(jsonPath("$.supportingEvidence").doesNotExist());
     }
 
@@ -116,6 +119,34 @@ class ProcurementControllerTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Validation failed"));
+    }
+
+    @Test
+    void confirmProcurement_returnsConfirmedStatusWithoutLock() throws Exception {
+        UUID procurementId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.of(2026, 12, 8, 12, 30, 0, 0, ZoneOffset.UTC);
+
+        ProcurementResponse response = ProcurementResponse.builder()
+                .id(procurementId)
+                .status("AGENT_CONFIRMED")
+                .locked(false)
+                .lockedAt(null)
+                .lockedUntil(null)
+                .confirmedAt(now)
+                .reasons(List.of("Moisture / ice loss"))
+                .build();
+
+        when(procurementService.confirmProcurement(procurementId)).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/procurements/{procurementId}/confirm", procurementId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(procurementId.toString()))
+                .andExpect(jsonPath("$.status").value("AGENT_CONFIRMED"))
+                .andExpect(jsonPath("$.locked").value(false))
+                .andExpect(jsonPath("$.lockedAt").doesNotExist())
+                .andExpect(jsonPath("$.lockedUntil").doesNotExist());
+
+        verify(procurementService).confirmProcurement(procurementId);
     }
 
     @Test
@@ -169,7 +200,7 @@ class ProcurementControllerTest {
                 .id(procurementId)
                 .tripId(tripId)
                 .vesselId(vesselId)
-                .status("CONFIRMED")
+                .status("AGENT_CONFIRMED")
                 .locked(false)
                 .build();
 
@@ -180,7 +211,7 @@ class ProcurementControllerTest {
                         tripId, vesselId, procurementId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(procurementId.toString()))
-                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.status").value("AGENT_CONFIRMED"))
                 .andExpect(jsonPath("$.locked").value(false));
 
         UUID missingId = UUID.randomUUID();
@@ -211,6 +242,7 @@ class ProcurementControllerTest {
                 .procurementId(procurementId)
                 .status("CANCELLED")
                 .cancelledReason("Buyer backed out")
+                .reasons(List.of("Moisture / ice loss"))
                 .cancelledAt(now)
                 .catchId(catchId)
                 .vesselId(vesselId)
@@ -226,6 +258,7 @@ class ProcurementControllerTest {
 
         CancelProcurementRequest request = CancelProcurementRequest.builder()
                 .cancelledReason("Buyer backed out")
+                .reasons(List.of("Moisture / ice loss"))
                 .build();
 
         mockMvc.perform(post("/api/v1/procurements/{procurementId}/cancel", procurementId)
@@ -235,6 +268,7 @@ class ProcurementControllerTest {
                 .andExpect(jsonPath("$.procurementId").value(procurementId.toString()))
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.cancelledReason").value("Buyer backed out"))
+                .andExpect(jsonPath("$.reasons[0]").value("Moisture / ice loss"))
                 .andExpect(jsonPath("$.actualWeight").value(200.0))
                 .andExpect(jsonPath("$.availableQuantity").value(800.0));
 
@@ -247,11 +281,15 @@ class ProcurementControllerTest {
     @Test
     void getCancellations_returnsArchivedRecords() throws Exception {
         UUID procurementId = UUID.randomUUID();
+        UUID vesselId = UUID.randomUUID();
         ProcurementCancellationResponse cancellation = ProcurementCancellationResponse.builder()
                 .id(UUID.randomUUID())
                 .procurementId(procurementId)
+                .vesselId(vesselId)
+                .actualWeight(new BigDecimal("300.000"))
                 .status("CANCELLED")
                 .cancelledReason("30-minute reservation lock expired")
+                .reasons(List.of("Moisture / ice loss"))
                 .cancelledAt(OffsetDateTime.of(2026, 12, 8, 11, 30, 0, 0, ZoneOffset.UTC))
                 .build();
 
@@ -261,7 +299,10 @@ class ProcurementControllerTest {
                         .param("procurementId", procurementId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].procurementId").value(procurementId.toString()))
+                .andExpect(jsonPath("$[0].vesselId").value(vesselId.toString()))
+                .andExpect(jsonPath("$[0].actualWeight").value(300.0))
                 .andExpect(jsonPath("$[0].status").value("CANCELLED"))
-                .andExpect(jsonPath("$[0].cancelledReason").value("30-minute reservation lock expired"));
+                .andExpect(jsonPath("$[0].cancelledReason").value("30-minute reservation lock expired"))
+                .andExpect(jsonPath("$[0].reasons[0]").value("Moisture / ice loss"));
     }
 }

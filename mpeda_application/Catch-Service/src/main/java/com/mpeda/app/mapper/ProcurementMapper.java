@@ -8,6 +8,8 @@ import com.mpeda.app.enums.ProcurementStatus;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Component
 public class ProcurementMapper {
@@ -29,7 +31,7 @@ public class ProcurementMapper {
                 .actualWeight(entity.getActualWeight())
                 .variance(entity.getVariance())
                 .availableQuantity(entity.getAvailableQuantity())
-                .remarks(entity.getRemarks())
+                .reasons(entity.getReasons() == null ? List.of() : new ArrayList<>(entity.getReasons()))
                 .comment(entity.getComment())
                 .status(entity.getStatus())
                 .locked(isLocked)
@@ -45,9 +47,26 @@ public class ProcurementMapper {
         return ProcurementCancellationResponse.builder()
                 .id(entity.getId())
                 .procurementId(entity.getProcurementId())
+                .buyerId(entity.getBuyerId())
+                .sellerId(entity.getSellerId())
+                .speciesId(entity.getSpeciesId())
+                .vesselId(entity.getVesselId())
+                .tripId(entity.getTripId())
+                .catchId(entity.getCatchId())
+                .estimatedWeightByCaptain(entity.getEstimatedWeightByCaptain())
+                .actualWeight(entity.getActualWeight())
+                .variance(entity.getVariance())
+                .availableQuantity(entity.getAvailableQuantity())
+                .reasons(entity.getReasons() == null ? List.of() : new ArrayList<>(entity.getReasons()))
+                .comment(entity.getComment())
                 .status(entity.getStatus())
                 .cancelledReason(entity.getCancelledReason())
+                .lockedAt(entity.getLockedAt())
+                .lockedUntil(entity.getLockedUntil())
+                .confirmedAt(entity.getConfirmedAt())
                 .cancelledAt(entity.getCancelledAt())
+                .createdAt(entity.getCreatedAt())
+                .updatedAt(entity.getUpdatedAt())
                 .build();
     }
 }

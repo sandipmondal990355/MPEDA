@@ -1,5 +1,6 @@
 package com.mpeda.app.dto.procurement;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,6 +9,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(description = "Result of cancelling a reserved procurement, recording the cancellation in procurement_cancellations and rolling back weights to the previous state.")
@@ -25,6 +27,12 @@ public class CancelProcurementResponse {
 
     @Schema(description = "Reason recorded for cancellation", example = "Buyer cancelled reservation before lot confirmation")
     private String cancelledReason;
+
+    @ArraySchema(
+            arraySchema = @Schema(description = "List of reasons stored in procurement_cancellations"),
+            schema = @Schema(description = "Reason item", example = "Moisture / ice loss")
+    )
+    private List<String> reasons;
 
     @Schema(description = "Timestamp when the cancellation was recorded", example = "2026-12-08T11:30:00Z")
     private OffsetDateTime cancelledAt;

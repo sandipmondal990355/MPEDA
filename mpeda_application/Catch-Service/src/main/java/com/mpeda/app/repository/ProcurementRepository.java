@@ -25,7 +25,8 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
               and (
                    :status is null
                    or (:status = 'RESERVED' and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\'))
-                   or (:status <> 'RESERVED' and p.status = :status)
+                   or (:status = 'CONFIRMED' and (p.status = 'CONFIRMED' or p.status like '%\\_CONFIRMED' escape '\\'))
+                   or (:status <> 'RESERVED' and :status <> 'CONFIRMED' and p.status = :status)
               )
               and (:buyerId is null or p.buyerId = :buyerId)
             order by p.createdAt asc
@@ -45,11 +46,17 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
     @Query("""
             select coalesce(sum(p.actualWeight), 0) from Procurement p
             where p.catchId = :catchId
-              and p.status = 'CONFIRMED'
+              and (p.status = 'CONFIRMED' or p.status like '%\\_CONFIRMED' escape '\\')
             """)
     BigDecimal sumConfirmedWeightByCatchId(@Param("catchId") UUID catchId);
 
-    Optional<Procurement> findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(UUID catchId, String status);
+    @Query("""
+            select p from Procurement p
+            where p.catchId = :catchId
+              and (p.status = 'CONFIRMED' or p.status like '%\\_CONFIRMED' escape '\\')
+            order by p.confirmedAt desc, p.createdAt desc
+            """)
+    List<Procurement> findConfirmedByCatchIdOrderByConfirmedAtDesc(@Param("catchId") UUID catchId);
 
     @Query("""
             select p from Procurement p
@@ -83,7 +90,11 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Procurement p
-            set p.status = 'CONFIRMED',
+            set p.status = case
+                    when p.status like '%\\_RESERVED' escape '\\'
+                        then concat(substring(p.status, 1, length(p.status) - 9), '_CONFIRMED')
+                    else 'CONFIRMED'
+                end,
                 p.lockedAt = null,
                 p.lockedUntil = null,
                 p.confirmedAt = :now,

@@ -8,10 +8,14 @@ import lombok.Setter;
 import org.hibernate.annotations.Check;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -27,7 +31,7 @@ import java.util.UUID;
                 @Index(name = "idx_procurement_status_locked_until", columnList = "status, locked_until")
         }
 )
-@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND (status = 'CONFIRMED' OR status = 'RESERVED' OR status LIKE '%_RESERVED')")
+@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND (status = 'CONFIRMED' OR status LIKE '%_CONFIRMED' OR status = 'RESERVED' OR status LIKE '%_RESERVED')")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -74,8 +78,9 @@ public class Procurement {
     @Column(name = "available_quantity", nullable = false, precision = 14, scale = 3)
     private BigDecimal availableQuantity;
 
-    @Column(name = "remarks", length = 500)
-    private String remarks;
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "reasons", columnDefinition = "text[]", nullable = false)
+    private List<String> reasons = new ArrayList<>();
 
     @Column(name = "comment", columnDefinition = "text")
     private String comment;

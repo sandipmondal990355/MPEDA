@@ -1,6 +1,7 @@
 package com.mpeda.app.dto.procurement;
 
 import com.mpeda.app.enums.ProcurementStatus;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -9,6 +10,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(description = "Procurement and weight variance record with 30-minute reservation lock metadata.")
@@ -54,22 +56,25 @@ public class ProcurementResponse {
     @Schema(description = "Remaining available quantity (KG)", example = "175.500")
     private BigDecimal availableQuantity;
 
-    @Schema(description = "Variance reason / remarks", example = "Moisture / ice loss")
-    private String remarks;
+    @ArraySchema(
+            arraySchema = @Schema(description = "List of variance reasons"),
+            schema = @Schema(description = "Variance reason", example = "Moisture / ice loss")
+    )
+    private List<String> reasons;
 
     @Schema(description = "Additional comment", example = "Verified at harbour weighing station 2")
     private String comment;
 
-    @Schema(description = "Procurement status (e.g., AGENT_RESERVED, EXPORTER_RESERVED, RESERVED, CONFIRMED, CANCELLED)", example = "AGENT_RESERVED", implementation = ProcurementStatus.class)
+    @Schema(description = "Procurement status (e.g., AGENT_RESERVED, AGENT_CONFIRMED, RESERVED, CONFIRMED, CANCELLED)", example = "AGENT_RESERVED", implementation = ProcurementStatus.class)
     private String status;
 
-    @Schema(description = "True when catch data is actively locked under a 30-minute *_RESERVED hold", example = "true")
+    @Schema(description = "True when catch data is actively locked under a 30-minute *_RESERVED hold (false once *_CONFIRMED or CANCELLED)", example = "true")
     private boolean locked;
 
-    @Schema(description = "Timestamp when the 30-minute reservation lock started", example = "2026-12-07T11:45:00Z")
+    @Schema(description = "Timestamp when the 30-minute reservation lock started (null once *_CONFIRMED or CANCELLED)", example = "2026-12-07T11:45:00Z")
     private OffsetDateTime lockedAt;
 
-    @Schema(description = "Timestamp when the 30-minute reservation lock expires (null once CONFIRMED or CANCELLED)", example = "2026-12-07T12:15:00Z")
+    @Schema(description = "Timestamp when the 30-minute reservation lock expires (null once *_CONFIRMED or CANCELLED)", example = "2026-12-07T12:15:00Z")
     private OffsetDateTime lockedUntil;
 
     @Schema(description = "Timestamp when the procurement was confirmed", example = "2026-12-07T11:55:00Z")

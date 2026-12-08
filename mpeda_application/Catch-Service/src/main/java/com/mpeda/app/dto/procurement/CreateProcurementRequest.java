@@ -1,6 +1,7 @@
 package com.mpeda.app.dto.procurement;
 
 import com.mpeda.app.enums.ProcurementStatus;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.AllArgsConstructor;
@@ -9,6 +10,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 @Schema(description = "Request payload to record catch weight variance and create a procurement entry (locks catch data for 30 minutes while *_RESERVED).")
@@ -97,14 +99,16 @@ public class CreateProcurementRequest {
     @Digits(integer = 11, fraction = 3)
     private BigDecimal availableQuantity;
 
-    @Schema(
-            description = "[OPTIONAL] Variance reason / remarks (e.g., Moisture / ice loss)",
-            example = "Moisture / ice loss",
-            maxLength = 500,
-            requiredMode = Schema.RequiredMode.NOT_REQUIRED
+    @ArraySchema(
+            arraySchema = @Schema(
+                    description = "[OPTIONAL] List of variance reasons",
+                    example = "[\"Moisture / ice loss\", \"Sorting trim\"]",
+                    requiredMode = Schema.RequiredMode.NOT_REQUIRED
+            ),
+            schema = @Schema(description = "Variance reason", example = "Moisture / ice loss")
     )
-    @Size(max = 500)
-    private String remarks;
+    @Size(max = 50)
+    private List<@NotBlank @Size(max = 500) String> reasons;
 
     @Schema(
             description = "[OPTIONAL] Additional comment on the weighing/variance",
@@ -116,7 +120,7 @@ public class CreateProcurementRequest {
     private String comment;
 
     @Schema(
-            description = "[OPTIONAL] Initial procurement status. When omitted or RESERVED/*_RESERVED, resolves dynamically to <ROLE>_RESERVED from the JWT 'role' claim (e.g., AGENT_RESERVED) and locks the catch for 30 minutes; CONFIRMED is also accepted on creation.",
+            description = "[OPTIONAL] Initial procurement status. When omitted or RESERVED/*_RESERVED, resolves dynamically to <ROLE>_RESERVED from the JWT 'role' claim (e.g., AGENT_RESERVED) and locks the catch for 30 minutes; when CONFIRMED/*_CONFIRMED, resolves to <ROLE>_CONFIRMED without a lock.",
             example = "RESERVED",
             defaultValue = "RESERVED",
             implementation = ProcurementStatus.class,

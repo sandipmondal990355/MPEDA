@@ -88,7 +88,7 @@ class ProcurementServiceImplTest {
     }
 
     @Test
-    void createProcurement_withAgentJwtRole_setsAgentReservedAndLocksFor30Minutes() {
+    void createProcurement_withAgentJwtRole_setsAgentReservedLocksAndNormalizesReasons() {
         setJwtRole("AGENT");
 
         UUID buyerId = UUID.randomUUID();
@@ -120,7 +120,7 @@ class ProcurementServiceImplTest {
                 .tripId(tripId)
                 .catchId(catchId)
                 .actualWeight(new BigDecimal("824.500"))
-                .remarks("Moisture / ice loss")
+                .reasons(List.of("Moisture / ice loss", "Moisture / ice loss", " Sorting trim "))
                 .comment("Verified at harbour")
                 .build();
 
@@ -137,6 +137,7 @@ class ProcurementServiceImplTest {
         assertThat(response.getVariance()).isEqualByComparingTo("-25.500");
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("25.500");
         assertThat(response.getSpeciesName()).isEqualTo("Indian Oil Sardine");
+        assertThat(response.getReasons()).containsExactly("Moisture / ice loss", "Sorting trim");
 
         verify(catchRepository).findByIdForUpdate(catchId);
         verify(procurementRepository).findExpiredReservationsForCatch(catchId, expectedNow);
@@ -182,7 +183,7 @@ class ProcurementServiceImplTest {
     }
 
     @Test
-    void createProcurement_confirmedStatus_doesNotSetLock() {
+    void createProcurement_confirmedStatusWithAgentRole_setsAgentConfirmedAndRemovesLock() {
         setJwtRole("AGENT");
 
         UUID tripId = UUID.randomUUID();
@@ -217,13 +218,69 @@ class ProcurementServiceImplTest {
         ProcurementResponse response = service.createProcurement(request);
 
         OffsetDateTime expectedNow = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
-        assertThat(response.getStatus()).isEqualTo("CONFIRMED");
+        assertThat(response.getStatus()).isEqualTo("AGENT_CONFIRMED");
         assertThat(response.isLocked()).isFalse();
         assertThat(response.getLockedAt()).isNull();
         assertThat(response.getLockedUntil()).isNull();
         assertThat(response.getConfirmedAt()).isEqualTo(expectedNow);
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("300.000");
         assertThat(response.getVariance()).isEqualByComparingTo("-500.000");
+    }
+
+    @Test
+    void confirmProcurement_transitionsReservedToRoleConfirmedAndRemovesLock() {
+        setJwtRole("AGENT");
+
+        UUID procurementId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+
+        Procurement reserved = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
+                "1000.000", "824.500", "-175.500", "175.500", "AGENT_RESERVED", now.plusMinutes(20));
+        reserved.setId(procurementId);
+        reserved.setLockedAt(now.minusMinutes(10));
+        reserved.setReasons(List.of("Moisture / ice loss"));
+
+        when(procurementRepository.findById(procurementId)).thenReturn(Optional.of(reserved));
+        when(procurementRepository.save(any(Procurement.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
+                .thenReturn(Map.of(speciesId, "Yellowfin Tuna"));
+
+        ProcurementResponse response = service.confirmProcurement(procurementId);
+
+        assertThat(response.getStatus()).isEqualTo("AGENT_CONFIRMED");
+        assertThat(response.isLocked()).isFalse();
+        assertThat(response.getLockedAt()).isNull();
+        assertThat(response.getLockedUntil()).isNull();
+        assertThat(response.getConfirmedAt()).isEqualTo(now);
+        assertThat(response.getReasons()).containsExactly("Moisture / ice loss");
+    }
+
+    @Test
+    void confirmProcurement_guardsAlreadyConfirmedAndExpired() {
+        UUID confirmedId = UUID.randomUUID();
+        Procurement confirmed = new Procurement();
+        confirmed.setId(confirmedId);
+        confirmed.setStatus("AGENT_CONFIRMED");
+        when(procurementRepository.findById(confirmedId)).thenReturn(Optional.of(confirmed));
+
+        assertThatThrownBy(() -> service.confirmProcurement(confirmedId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("already confirmed");
+
+        UUID expiredId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+        Procurement expired = procurement(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                "1000.000", "300.000", "-700.000", "500.000", "AGENT_RESERVED", now.minusMinutes(1));
+        expired.setId(expiredId);
+        when(procurementRepository.findById(expiredId)).thenReturn(Optional.of(expired));
+        when(procurementCancellationRepository.existsByProcurementId(expiredId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmProcurement(expiredId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("expired");
+        verify(procurementCancellationRepository).saveAll(any());
+        verify(procurementRepository).deleteAllInBatch(List.of(expired));
     }
 
     @Test
@@ -361,7 +418,7 @@ class ProcurementServiceImplTest {
         Procurement first = procurement(vesselId, tripId, species1, "100.000", "90.000", "-10.000",
                 "80.000", "AGENT_RESERVED", now.plusMinutes(20));
         Procurement second = procurement(vesselId, tripId, species2, "200.000", "210.000", "10.000",
-                "0.000", "CONFIRMED", null);
+                "0.000", "AGENT_CONFIRMED", null);
 
         when(procurementRepository.findExpiredReservationsForVesselAndTrip(vesselId, tripId, now))
                 .thenReturn(List.of());
@@ -385,6 +442,7 @@ class ProcurementServiceImplTest {
         assertThat(response.getProcurements().get(0).getStatus()).isEqualTo("AGENT_RESERVED");
         assertThat(response.getProcurements().get(0).isLocked()).isTrue();
         assertThat(response.getProcurements().get(1).getSpeciesName()).isEqualTo("Yellowfin Tuna");
+        assertThat(response.getProcurements().get(1).getStatus()).isEqualTo("AGENT_CONFIRMED");
         assertThat(response.getProcurements().get(1).isLocked()).isFalse();
     }
 
@@ -399,16 +457,17 @@ class ProcurementServiceImplTest {
         Procurement expired = procurement(vesselId, tripId, speciesId, "1000.000", "300.000", "-700.000",
                 "500.000", "AGENT_RESERVED", now.minusMinutes(1));
         expired.setId(procurementId);
+        expired.setReasons(List.of("Ice melt"));
 
         Procurement previousConfirmed = procurement(vesselId, tripId, speciesId, "1000.000", "200.000", "-800.000",
-                "800.000", "CONFIRMED", null);
+                "800.000", "AGENT_CONFIRMED", null);
         previousConfirmed.setCatchId(expired.getCatchId());
 
         when(procurementRepository.findByIdAndTripIdAndVesselId(procurementId, tripId, vesselId))
                 .thenReturn(Optional.of(expired));
         when(procurementCancellationRepository.existsByProcurementId(procurementId)).thenReturn(false);
-        when(procurementRepository.findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(
-                expired.getCatchId(), "CONFIRMED")).thenReturn(Optional.of(previousConfirmed));
+        when(procurementRepository.findConfirmedByCatchIdOrderByConfirmedAtDesc(expired.getCatchId()))
+                .thenReturn(List.of(previousConfirmed));
         when(procurementRepository.sumConfirmedWeightByCatchId(expired.getCatchId()))
                 .thenReturn(new BigDecimal("200.000"));
         when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
@@ -423,8 +482,12 @@ class ProcurementServiceImplTest {
         assertThat(response.getActualWeight()).isEqualByComparingTo("200.000");
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("800.000");
         assertThat(response.getSpeciesName()).isEqualTo("King Fish");
+        assertThat(response.getReasons()).containsExactly("Ice melt");
 
-        verify(procurementCancellationRepository).saveAll(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ProcurementCancellation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(procurementCancellationRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getReasons()).containsExactly("Ice melt");
         verify(procurementRepository).deleteAllInBatch(List.of(expired));
         verify(procurementRepository).flush();
 
@@ -436,7 +499,7 @@ class ProcurementServiceImplTest {
     }
 
     @Test
-    void cancelProcurement_deletesFromProcurementArchivesCancellationAndRollsBackToPrevious() {
+    void cancelProcurement_deletesFromProcurementArchivesCancellationWithReasonsAndRollsBack() {
         UUID vesselId = UUID.randomUUID();
         UUID tripId = UUID.randomUUID();
         UUID speciesId = UUID.randomUUID();
@@ -449,17 +512,20 @@ class ProcurementServiceImplTest {
                 "500.000", "AGENT_RESERVED", now.plusMinutes(20));
         reserved.setId(reservedId);
         reserved.setCatchId(catchId);
+        reserved.setComment("Harbour bay 1");
+        reserved.setLockedAt(now.minusMinutes(10));
+        reserved.setReasons(List.of("Moisture / ice loss"));
 
         Procurement previousConfirmed = procurement(vesselId, tripId, speciesId, "1000.000", "200.000", "-800.000",
-                "800.000", "CONFIRMED", null);
+                "800.000", "AGENT_CONFIRMED", null);
         previousConfirmed.setId(previousId);
         previousConfirmed.setCatchId(catchId);
 
         when(procurementRepository.findById(reservedId)).thenReturn(Optional.of(reserved));
         when(catchRepository.findByIdForUpdate(catchId)).thenReturn(Optional.empty());
         when(procurementCancellationRepository.existsByProcurementId(reservedId)).thenReturn(false);
-        when(procurementRepository.findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(catchId, "CONFIRMED"))
-                .thenReturn(Optional.of(previousConfirmed));
+        when(procurementRepository.findConfirmedByCatchIdOrderByConfirmedAtDesc(catchId))
+                .thenReturn(List.of(previousConfirmed));
         when(procurementRepository.sumConfirmedWeightByCatchId(catchId)).thenReturn(new BigDecimal("200.000"));
 
         CancelProcurementResponse response = service.cancelProcurement(
@@ -469,6 +535,7 @@ class ProcurementServiceImplTest {
         assertThat(response.getProcurementId()).isEqualTo(reservedId);
         assertThat(response.getStatus()).isEqualTo("CANCELLED");
         assertThat(response.getCancelledReason()).isEqualTo("Agent changed mind");
+        assertThat(response.getReasons()).containsExactly("Moisture / ice loss");
         assertThat(response.getCancelledAt()).isEqualTo(now);
         assertThat(response.getPreviousProcurementId()).isEqualTo(previousId);
         assertThat(response.getEstimatedWeightByCaptain()).isEqualByComparingTo("1000.000");
@@ -480,9 +547,24 @@ class ProcurementServiceImplTest {
         ArgumentCaptor<List<ProcurementCancellation>> captor = ArgumentCaptor.forClass(List.class);
         verify(procurementCancellationRepository).saveAll(captor.capture());
         assertThat(captor.getValue()).hasSize(1);
-        assertThat(captor.getValue().get(0).getProcurementId()).isEqualTo(reservedId);
-        assertThat(captor.getValue().get(0).getStatus()).isEqualTo("CANCELLED");
-        assertThat(captor.getValue().get(0).getCancelledReason()).isEqualTo("Agent changed mind");
+        ProcurementCancellation archived = captor.getValue().get(0);
+        assertThat(archived.getProcurementId()).isEqualTo(reservedId);
+        assertThat(archived.getBuyerId()).isEqualTo(reserved.getBuyerId());
+        assertThat(archived.getSellerId()).isEqualTo(reserved.getSellerId());
+        assertThat(archived.getSpeciesId()).isEqualTo(speciesId);
+        assertThat(archived.getVesselId()).isEqualTo(vesselId);
+        assertThat(archived.getTripId()).isEqualTo(tripId);
+        assertThat(archived.getCatchId()).isEqualTo(catchId);
+        assertThat(archived.getEstimatedWeightByCaptain()).isEqualByComparingTo("1000.000");
+        assertThat(archived.getActualWeight()).isEqualByComparingTo("300.000");
+        assertThat(archived.getVariance()).isEqualByComparingTo("-700.000");
+        assertThat(archived.getAvailableQuantity()).isEqualByComparingTo("500.000");
+        assertThat(archived.getComment()).isEqualTo("Harbour bay 1");
+        assertThat(archived.getLockedAt()).isEqualTo(reserved.getLockedAt());
+        assertThat(archived.getLockedUntil()).isEqualTo(reserved.getLockedUntil());
+        assertThat(archived.getStatus()).isEqualTo("CANCELLED");
+        assertThat(archived.getCancelledReason()).isEqualTo("Agent changed mind");
+        assertThat(archived.getReasons()).containsExactly("Moisture / ice loss");
 
         verify(procurementRepository).deleteAllInBatch(List.of(reserved));
         verify(procurementRepository).flush();
@@ -504,19 +586,22 @@ class ProcurementServiceImplTest {
 
         when(procurementRepository.findById(reservedId)).thenReturn(Optional.of(reserved));
         when(procurementCancellationRepository.existsByProcurementId(reservedId)).thenReturn(false);
-        when(procurementRepository.findFirstByCatchIdAndStatusOrderByConfirmedAtDescCreatedAtDesc(catchId, "CONFIRMED"))
-                .thenReturn(Optional.empty());
+        when(procurementRepository.findConfirmedByCatchIdOrderByConfirmedAtDesc(catchId)).thenReturn(List.of());
         when(procurementRepository.sumConfirmedWeightByCatchId(catchId)).thenReturn(BigDecimal.ZERO);
 
         CancelProcurementResponse response = service.cancelProcurement(
                 reservedId,
-                CancelProcurementRequest.builder().cancelledReason("Cancelled first reserve").build());
+                CancelProcurementRequest.builder()
+                        .cancelledReason("Cancelled first reserve")
+                        .reasons(List.of("Wrong weight entered"))
+                        .build());
 
         assertThat(response.getPreviousProcurementId()).isNull();
         assertThat(response.getEstimatedWeightByCaptain()).isEqualByComparingTo("1000.000");
         assertThat(response.getActualWeight()).isEqualByComparingTo("0.000");
         assertThat(response.getVariance()).isEqualByComparingTo("0.000");
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("1000.000");
+        assertThat(response.getReasons()).containsExactly("Wrong weight entered");
     }
 
     @Test
@@ -524,13 +609,13 @@ class ProcurementServiceImplTest {
         UUID confirmedId = UUID.randomUUID();
         Procurement confirmed = new Procurement();
         confirmed.setId(confirmedId);
-        confirmed.setStatus("CONFIRMED");
+        confirmed.setStatus("AGENT_CONFIRMED");
         when(procurementRepository.findById(confirmedId)).thenReturn(Optional.of(confirmed));
 
         assertThatThrownBy(() -> service.cancelProcurement(confirmedId,
                 CancelProcurementRequest.builder().cancelledReason("reason").build()))
                 .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("CONFIRMED");
+                .hasMessageContaining("AGENT_CONFIRMED");
 
         UUID alreadyCancelledId = UUID.randomUUID();
         when(procurementRepository.findById(alreadyCancelledId)).thenReturn(Optional.empty());
@@ -555,6 +640,7 @@ class ProcurementServiceImplTest {
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
         Procurement expired = procurement(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 "1000.000", "300.000", "-700.000", "500.000", "AGENT_RESERVED", now.minusMinutes(5));
+        expired.setReasons(List.of("Moisture / ice loss"));
 
         when(procurementRepository.findAllExpiredReservations(now)).thenReturn(List.of(expired));
         when(procurementCancellationRepository.existsByProcurementId(expired.getId())).thenReturn(false);
@@ -587,12 +673,14 @@ class ProcurementServiceImplTest {
         record.setProcurementId(procurementId);
         record.setStatus("CANCELLED");
         record.setCancelledReason(ProcurementServiceImpl.EXPIRED_LOCK_REASON);
+        record.setReasons(List.of("Moisture / ice loss"));
         record.setCancelledAt(OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC));
 
         when(procurementCancellationRepository.findByProcurementId(procurementId)).thenReturn(Optional.of(record));
         List<ProcurementCancellationResponse> filtered = service.getCancellations(procurementId);
         assertThat(filtered).hasSize(1);
         assertThat(filtered.get(0).getProcurementId()).isEqualTo(procurementId);
+        assertThat(filtered.get(0).getReasons()).containsExactly("Moisture / ice loss");
 
         when(procurementCancellationRepository.findAllByOrderByCancelledAtDesc()).thenReturn(List.of(record));
         List<ProcurementCancellationResponse> all = service.getCancellations(null);

@@ -14,6 +14,8 @@ public interface ProcurementService {
 
     ProcurementResponse createProcurement(CreateProcurementRequest request);
 
+    ProcurementResponse confirmProcurement(UUID procurementId);
+
     VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                   UUID tripId,
                                                                   String status,

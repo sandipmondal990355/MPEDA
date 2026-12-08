@@ -51,7 +51,7 @@ public class OpenApiConfig {
                                 "| Catch Status | CatchStatus | DRAFT, SUBMITTED, VALIDATED, ALLOCATED, CLOSED, REJECTED |\n" +
                                 "| Landing Status | LandingStatus | OPEN, CLOSED, REJECTED |\n" +
                                 "| Lot Status | LotStatus | CREATED, AVAILABLE, PARTIALLY_ALLOCATED, FULLY_ALLOCATED, CLOSED |\n" +
-                                "| Procurement Status | ProcurementStatus | RESERVED, AGENT_RESERVED, EXPORTER_RESERVED, VESSEL_OPERATOR_RESERVED, CAPTAIN_RESERVED, PROCESSING_UNIT_RESERVED, MPEDA_OFFICER_RESERVED, OPERATOR_RESERVED, ADMIN_RESERVED, SUPER_ADMIN_RESERVED, CONFIRMED, CANCELLED |\n" +
+                                "| Procurement Status | ProcurementStatus | RESERVED, *_RESERVED (e.g., AGENT_RESERVED), CONFIRMED, *_CONFIRMED (e.g., AGENT_CONFIRMED), CANCELLED |\n" +
                                 "| Sync Status | SyncStatus | APPLIED, DUPLICATE, REJECTED |")
                         .version("1.0.0")
                         .contact(new Contact()
@@ -88,7 +88,7 @@ public class OpenApiConfig {
                         .addSchemas("LotStatus", enumSchema(LotStatus.values(),
                                 "Lifecycle status of a commercial lot (CREATED, AVAILABLE, PARTIALLY_ALLOCATED, FULLY_ALLOCATED, CLOSED)"))
                         .addSchemas("ProcurementStatus", enumSchema(ProcurementStatus.values(),
-                                "Lifecycle status of a catch procurement/variance record (role-specific *_RESERVED e.g. AGENT_RESERVED, RESERVED, CONFIRMED, CANCELLED)"))
+                                "Lifecycle status of a catch procurement/variance record (role-specific *_RESERVED e.g. AGENT_RESERVED, role-specific *_CONFIRMED e.g. AGENT_CONFIRMED, RESERVED, CONFIRMED, CANCELLED)"))
                         .addSchemas("SyncStatus", enumSchema(SyncStatus.values(),
                                 "Per-record outcome status in offline batch synchronization (APPLIED, DUPLICATE, REJECTED)")));
     }
