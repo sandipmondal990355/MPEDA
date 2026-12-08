@@ -86,14 +86,14 @@ public class CatchLotController {
     }
 
     @Operation(
-            summary = "Get catch lots by tripId [🔒 ANY_STAKEHOLDER]",
+            summary = "Get catch lots by tripId and optional agentId [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Retrieves all species-wise catch lots generated for the given `tripId`, sorted by `createdAt` descending.
+                    Retrieves all species-wise catch lots generated for the given `tripId`, optionally filtered by `agentId` (`buyerId`), sorted by `createdAt` descending.
                     """
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Catch lots retrieved successfully"),
-            @ApiResponse(responseCode = "400", description = "Invalid UUID format for tripId"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID format for tripId or agentId"),
             @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
             @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
     })
@@ -104,7 +104,12 @@ public class CatchLotController {
                     required = true,
                     example = "94db4b53-628e-4340-bcd4-c028b053daef"
             )
-            @PathVariable("tripId") UUID tripId) {
-        return ResponseEntity.ok(catchLotService.getLotsByTripId(tripId));
+            @PathVariable("tripId") UUID tripId,
+            @Parameter(
+                    description = "Optional filter by agent (buyer) UUID",
+                    example = "11111111-1111-1111-1111-111111111111"
+            )
+            @RequestParam(value = "agentId", required = false) UUID agentId) {
+        return ResponseEntity.ok(catchLotService.getLotsByTripId(tripId, agentId));
     }
 }

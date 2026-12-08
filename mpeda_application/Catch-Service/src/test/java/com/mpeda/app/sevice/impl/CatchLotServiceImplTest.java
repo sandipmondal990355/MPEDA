@@ -178,16 +178,31 @@ class CatchLotServiceImplTest {
         lot.setLotDate(OffsetDateTime.ofInstant(FIXED_INSTANT, ZoneOffset.UTC));
         lot.setStatus(LotStatus.CREATED);
 
-        when(catchLotRepository.findByTripIdOrderByCreatedAtDesc(tripId)).thenReturn(List.of(lot));
+        when(catchLotRepository.findByTripIdAndOptionalAgentId(tripId, null)).thenReturn(List.of(lot));
         when(speciesLookupService.findSpeciesNamesByIds(anyCollection()))
                 .thenReturn(Map.of(speciesId, "King Fish"));
 
-        TripCatchLotsResponse response = service.getLotsByTripId(tripId);
+        TripCatchLotsResponse response = service.getLotsByTripId(tripId, null);
 
         assertThat(response.getTripId()).isEqualTo(tripId);
+        assertThat(response.getAgentId()).isNull();
         assertThat(response.getTotalLots()).isEqualTo(1);
         assertThat(response.getTotalQuantity()).isEqualByComparingTo("350.250");
         assertThat(response.getLots()).hasSize(1);
         assertThat(response.getLots().get(0).getSpeciesName()).isEqualTo("King Fish");
+    }
+
+    @Test
+    void getLotsByTripId_withAgentId_filtersByAgent() {
+        UUID tripId = UUID.randomUUID();
+        UUID agentId = UUID.randomUUID();
+        when(catchLotRepository.findByTripIdAndOptionalAgentId(tripId, agentId)).thenReturn(List.of());
+
+        TripCatchLotsResponse response = service.getLotsByTripId(tripId, agentId);
+
+        assertThat(response.getTripId()).isEqualTo(tripId);
+        assertThat(response.getAgentId()).isEqualTo(agentId);
+        assertThat(response.getTotalLots()).isZero();
+        verify(catchLotRepository).findByTripIdAndOptionalAgentId(tripId, agentId);
     }
 }

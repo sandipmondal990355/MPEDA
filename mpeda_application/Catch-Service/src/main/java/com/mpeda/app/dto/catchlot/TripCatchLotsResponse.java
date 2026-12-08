@@ -21,6 +21,9 @@ public class TripCatchLotsResponse {
     @Schema(description = "Fishing trip UUID", example = "94db4b53-628e-4340-bcd4-c028b053daef")
     private UUID tripId;
 
+    @Schema(description = "Optional agent / buyer UUID filter applied", example = "11111111-1111-1111-1111-111111111111")
+    private UUID agentId;
+
     @Schema(description = "Total number of catch lots for the trip", example = "3")
     private int totalLots;
 
