@@ -2,6 +2,7 @@ package com.mpeda.app.controller;
 
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
+import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -301,5 +302,41 @@ public class ProcurementController {
             )
             @RequestParam("speciesIds") @jakarta.validation.constraints.NotEmpty(message = "At least one speciesId is required") List<UUID> speciesIds) {
         return ResponseEntity.ok(procurementService.generateLotsForVesselAndTrip(vesselId, tripId, buyerId, sellerId, speciesIds));
+    }
+
+    @Operation(
+            summary = "Fetch generated catch lots by vesselId, tripId & buyerId [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Fetches all generated catch lots (`lotId` present) for the given `vesselId`, `tripId`, and `buyerId`,
+                    enriched with full details for `vessel`, `trip`, `buyer`, `seller`, `speciesName`, and `catchRecord` for the Select Catch LOT's screen.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID format for vesselId, tripId, or buyerId"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/vessel/{vesselId}/trip/{tripId}/buyer/{buyerId}/lots")
+    public ResponseEntity<CatchLotsSummaryResponse> getLotsByVesselTripAndBuyer(
+            @Parameter(
+                    description = "UUID of the fishing vessel",
+                    required = true,
+                    example = "5cf8918a-a6dc-4a8d-872a-df9f8fea9cf8"
+            )
+            @PathVariable("vesselId") UUID vesselId,
+            @Parameter(
+                    description = "UUID of the fishing trip",
+                    required = true,
+                    example = "07a54759-20de-4eae-a971-0da374885bca"
+            )
+            @PathVariable("tripId") UUID tripId,
+            @Parameter(
+                    description = "UUID of the buyer (agentId)",
+                    required = true,
+                    example = "683f4bff-18e4-4ca0-920b-5bf3250df29c"
+            )
+            @PathVariable("buyerId") UUID buyerId) {
+        return ResponseEntity.ok(procurementService.getLotsByVesselTripAndBuyer(vesselId, tripId, buyerId));
     }
 }

@@ -2,6 +2,8 @@ package com.mpeda.app.sevice.impl;
 
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
+import com.mpeda.app.dto.procurement.CatchLotItemResponse;
+import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -19,6 +21,7 @@ import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
 import com.mpeda.app.security.SecurityUtils;
+import com.mpeda.app.sevice.ProcurementLookupService;
 import com.mpeda.app.sevice.ProcurementService;
 import com.mpeda.app.sevice.SpeciesLookupService;
 import com.mpeda.app.utils.QuantityUtils;
@@ -46,6 +49,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     private final CatchRecordRepository catchRepository;
     private final ProcurementMapper procurementMapper;
     private final SpeciesLookupService speciesLookupService;
+    private final ProcurementLookupService procurementLookupService;
     private final Clock clock;
 
     @Autowired
@@ -53,9 +57,10 @@ public class ProcurementServiceImpl implements ProcurementService {
                                   ProcurementCancellationRepository procurementCancellationRepository,
                                   CatchRecordRepository catchRepository,
                                   ProcurementMapper procurementMapper,
-                                  SpeciesLookupService speciesLookupService) {
+                                  SpeciesLookupService speciesLookupService,
+                                  ProcurementLookupService procurementLookupService) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
-                procurementMapper, speciesLookupService, Clock.systemUTC());
+                procurementMapper, speciesLookupService, procurementLookupService, Clock.systemUTC());
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -64,11 +69,23 @@ public class ProcurementServiceImpl implements ProcurementService {
                            ProcurementMapper procurementMapper,
                            SpeciesLookupService speciesLookupService,
                            Clock clock) {
+        this(procurementRepository, procurementCancellationRepository, catchRepository,
+                procurementMapper, speciesLookupService, null, clock);
+    }
+
+    ProcurementServiceImpl(ProcurementRepository procurementRepository,
+                           ProcurementCancellationRepository procurementCancellationRepository,
+                           CatchRecordRepository catchRepository,
+                           ProcurementMapper procurementMapper,
+                           SpeciesLookupService speciesLookupService,
+                           ProcurementLookupService procurementLookupService,
+                           Clock clock) {
         this.procurementRepository = procurementRepository;
         this.procurementCancellationRepository = procurementCancellationRepository;
         this.catchRepository = catchRepository;
         this.procurementMapper = procurementMapper;
         this.speciesLookupService = speciesLookupService;
+        this.procurementLookupService = procurementLookupService;
         this.clock = clock;
     }
 
@@ -270,6 +287,96 @@ public class ProcurementServiceImpl implements ProcurementService {
 
         List<Procurement> saved = procurementRepository.saveAll(records);
         return buildVesselTripResponse(vesselId, tripId, saved, now);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CatchLotsSummaryResponse getLotsByVesselTripAndBuyer(UUID vesselId, UUID tripId, UUID buyerId) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        List<Procurement> records = procurementRepository.findLotsByVesselIdAndTripIdAndBuyerId(vesselId, tripId, buyerId);
+
+        Map<String, Object> vessel = procurementLookupService != null
+                ? procurementLookupService.findVesselById(vesselId) : Map.of();
+        Map<String, Object> trip = procurementLookupService != null
+                ? procurementLookupService.findTripById(tripId) : Map.of();
+
+        Set<UUID> userIds = new LinkedHashSet<>();
+        userIds.add(buyerId);
+        Set<UUID> speciesIds = new LinkedHashSet<>();
+        Set<UUID> catchIds = new LinkedHashSet<>();
+        BigDecimal totalActual = BigDecimal.ZERO;
+
+        for (Procurement p : records) {
+            if (p.getSellerId() != null) userIds.add(p.getSellerId());
+            if (p.getSpeciesId() != null) speciesIds.add(p.getSpeciesId());
+            if (p.getCatchId() != null) catchIds.add(p.getCatchId());
+            if (p.getActualWeight() != null) totalActual = totalActual.add(p.getActualWeight());
+        }
+
+        Map<UUID, Map<String, Object>> users = procurementLookupService != null
+                ? procurementLookupService.findUsersByIds(userIds) : Map.of();
+        Map<UUID, String> speciesNames = speciesIds.isEmpty()
+                ? Map.of() : speciesLookupService.findSpeciesNamesByIds(speciesIds);
+        Map<UUID, Map<String, Object>> catchRecords = new HashMap<>();
+        if (!catchIds.isEmpty()) {
+            for (CatchRecord cr : catchRepository.findAllById(catchIds)) {
+                catchRecords.put(cr.getId(), toCatchMap(cr));
+            }
+        }
+
+        List<CatchLotItemResponse> lots = records.stream().map(p -> {
+            boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
+                    && p.getLockedUntil() != null
+                    && p.getLockedUntil().isAfter(now);
+            return CatchLotItemResponse.builder()
+                    .procurementId(p.getId())
+                    .lotId(p.getLotId())
+                    .speciesId(p.getSpeciesId())
+                    .speciesName(speciesNames.get(p.getSpeciesId()))
+                    .catchId(p.getCatchId())
+                    .catchRecord(catchRecords.getOrDefault(p.getCatchId(), Map.of()))
+                    .sellerId(p.getSellerId())
+                    .seller(users.getOrDefault(p.getSellerId(), Map.of()))
+                    .estimatedWeightByCaptain(p.getEstimatedWeightByCaptain())
+                    .actualWeight(p.getActualWeight())
+                    .variance(p.getVariance())
+                    .availableQuantity(p.getAvailableQuantity())
+                    .reasons(p.getReasons() == null ? List.of() : new ArrayList<>(p.getReasons()))
+                    .comment(p.getComment())
+                    .status(p.getStatus())
+                    .locked(isLocked)
+                    .confirmedAt(p.getConfirmedAt())
+                    .createdAt(p.getCreatedAt())
+                    .updatedAt(p.getUpdatedAt())
+                    .build();
+        }).toList();
+
+        return CatchLotsSummaryResponse.builder()
+                .vesselId(vesselId)
+                .vessel(vessel)
+                .tripId(tripId)
+                .trip(trip)
+                .buyerId(buyerId)
+                .buyer(users.getOrDefault(buyerId, Map.of()))
+                .totalLots(lots.size())
+                .totalActualWeight(QuantityUtils.qty(totalActual))
+                .lots(lots)
+                .build();
+    }
+
+    private static Map<String, Object> toCatchMap(CatchRecord cr) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("catchId", cr.getId());
+        if (cr.getCatchNo() != null) map.put("catchNo", cr.getCatchNo());
+        if (cr.getTripId() != null) map.put("tripId", cr.getTripId());
+        if (cr.getHaulId() != null) map.put("haulId", cr.getHaulId());
+        if (cr.getSpeciesId() != null) map.put("speciesId", cr.getSpeciesId());
+        if (cr.getQuantity() != null) map.put("quantity", cr.getQuantity());
+        if (cr.getUnit() != null) map.put("unit", cr.getUnit());
+        if (cr.getFishingAreaCode() != null) map.put("fishingAreaCode", cr.getFishingAreaCode());
+        if (cr.getCaughtAt() != null) map.put("caughtAt", cr.getCaughtAt().toString());
+        if (cr.getStatus() != null) map.put("status", cr.getStatus().name());
+        return map;
     }
 
     private VesselTripProcurementsResponse buildVesselTripResponse(UUID vesselId,

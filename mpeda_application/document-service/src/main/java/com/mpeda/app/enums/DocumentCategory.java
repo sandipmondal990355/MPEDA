@@ -2,10 +2,15 @@ package com.mpeda.app.enums;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
-@Schema(description = "Classification category of the uploaded document (IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO)")
+@Schema(description = "Classification category of the uploaded document (IDENTITY_DOCUMENTS, REGISTRATION_CERTIFICATE, OWNER_SIGNATURE, VESSEL_PHOTO, AGENT_PROCUREMENT, EXPORTER_PROCUREMENT, PU_PROCUREMENT, AGENT_SIGNATURE, EXPORTER_SIGNATURE)")
 public enum DocumentCategory {
     IDENTITY_DOCUMENTS,
     REGISTRATION_CERTIFICATE,
     OWNER_SIGNATURE,
-    VESSEL_PHOTO
+    VESSEL_PHOTO,
+    AGENT_PROCUREMENT,
+    EXPORTER_PROCUREMENT,
+    PU_PROCUREMENT,
+    AGENT_SIGNATURE,
+    EXPORTER_SIGNATURE
 }

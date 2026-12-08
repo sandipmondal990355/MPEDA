@@ -19,6 +19,7 @@ import com.mpeda.app.mapper.ProcurementMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
+import com.mpeda.app.sevice.ProcurementLookupService;
 import com.mpeda.app.sevice.SpeciesLookupService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -741,6 +743,58 @@ class ProcurementServiceImplTest {
 
         assertThatThrownBy(() -> service.generateLotsForVesselAndTrip(vesselId, tripId, buyerId, sellerId, List.of(speciesId)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getLotsByVesselTripAndBuyer_enrichesVesselTripBuyerSellerSpeciesAndCatch() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+
+        Procurement p = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
+                "10.000", "AGENT_RESERVED", OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusMinutes(15));
+        p.setBuyerId(buyerId);
+        p.setSellerId(sellerId);
+        p.setCatchId(catchId);
+        p.setLotId("LOT-20261208-A1B2C3D4");
+
+        CatchRecord cr = catchRecord(catchId, tripId, speciesId, "250.000", CatchStatus.SUBMITTED);
+        ProcurementLookupService lookupService = mock(ProcurementLookupService.class);
+        ProcurementServiceImpl enrichedService = new ProcurementServiceImpl(
+                procurementRepository,
+                procurementCancellationRepository,
+                catchRepository,
+                new ProcurementMapper(),
+                speciesLookupService,
+                lookupService,
+                FIXED_CLOCK
+        );
+
+        when(procurementRepository.findLotsByVesselIdAndTripIdAndBuyerId(vesselId, tripId, buyerId))
+                .thenReturn(List.of(p));
+        when(lookupService.findVesselById(vesselId)).thenReturn(Map.of("name", "FV Sagar Jyoti"));
+        when(lookupService.findTripById(tripId)).thenReturn(Map.of("tripNo", "TRP-20261204-620BD7"));
+        when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
+                buyerId, Map.of("fullName", "Buyer One"),
+                sellerId, Map.of("fullName", "Seller One")
+        ));
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Indian mackerel"));
+        when(catchRepository.findAllById(any())).thenReturn(List.of(cr));
+
+        var result = enrichedService.getLotsByVesselTripAndBuyer(vesselId, tripId, buyerId);
+
+        assertThat(result.getVessel()).containsEntry("name", "FV Sagar Jyoti");
+        assertThat(result.getTrip()).containsEntry("tripNo", "TRP-20261204-620BD7");
+        assertThat(result.getBuyer()).containsEntry("fullName", "Buyer One");
+        assertThat(result.getTotalLots()).isEqualTo(1);
+        assertThat(result.getTotalActualWeight()).isEqualByComparingTo("240.000");
+        assertThat(result.getLots().get(0).getLotId()).isEqualTo("LOT-20261208-A1B2C3D4");
+        assertThat(result.getLots().get(0).getSpeciesName()).isEqualTo("Indian mackerel");
+        assertThat(result.getLots().get(0).getSeller()).containsEntry("fullName", "Seller One");
+        assertThat(result.getLots().get(0).getCatchRecord()).containsEntry("catchNo", "CAT-20261207-ABC123");
     }
 
     private static void setJwtRole(String role) {

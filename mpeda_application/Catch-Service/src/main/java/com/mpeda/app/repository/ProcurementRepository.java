@@ -38,6 +38,19 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
 
     @Query("""
             select p from Procurement p
+            where p.vesselId = :vesselId
+              and p.tripId = :tripId
+              and p.buyerId = :buyerId
+              and p.lotId is not null
+              and trim(p.lotId) <> ''
+            order by p.createdAt asc
+            """)
+    List<Procurement> findLotsByVesselIdAndTripIdAndBuyerId(@Param("vesselId") UUID vesselId,
+                                                            @Param("tripId") UUID tripId,
+                                                            @Param("buyerId") UUID buyerId);
+
+    @Query("""
+            select p from Procurement p
             where p.catchId = :catchId
               and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\')
             """)

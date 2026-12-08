@@ -2,6 +2,7 @@ package com.mpeda.app.sevice;
 
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
+import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -28,6 +29,8 @@ public interface ProcurementService {
     List<ProcurementCancellationResponse> getCancellations(UUID procurementId);
 
     VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId, UUID tripId, UUID buyerId, UUID sellerId, List<UUID> speciesIds);
+
+    CatchLotsSummaryResponse getLotsByVesselTripAndBuyer(UUID vesselId, UUID tripId, UUID buyerId);
 
     int releaseExpiredLocks();
 }

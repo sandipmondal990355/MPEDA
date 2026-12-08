@@ -3,6 +3,8 @@ package com.mpeda.app.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
+import com.mpeda.app.dto.procurement.CatchLotItemResponse;
+import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -23,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -367,5 +370,49 @@ class ProcurementControllerTest {
                         .param("buyerId", buyerId.toString())
                         .param("sellerId", sellerId.toString()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getLotsByVesselTripAndBuyer_returnsEnrichedSummary() throws Exception {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+
+        CatchLotItemResponse lot = CatchLotItemResponse.builder()
+                .procurementId(UUID.randomUUID())
+                .lotId("LOT-20261208-A1B2C3D4")
+                .speciesName("Indian mackerel")
+                .actualWeight(new BigDecimal("240.000"))
+                .sellerId(sellerId)
+                .seller(Map.of("fullName", "Akash Kamble"))
+                .catchRecord(Map.of("catchNo", "CAT-20261203-DBF498"))
+                .build();
+
+        CatchLotsSummaryResponse summary = CatchLotsSummaryResponse.builder()
+                .vesselId(vesselId)
+                .vessel(Map.of("name", "FV Sagar Jyoti"))
+                .tripId(tripId)
+                .trip(Map.of("tripNo", "TRP-20261204-620BD7"))
+                .buyerId(buyerId)
+                .buyer(Map.of("fullName", "Agent One"))
+                .totalLots(1)
+                .totalActualWeight(new BigDecimal("240.000"))
+                .lots(List.of(lot))
+                .build();
+
+        when(procurementService.getLotsByVesselTripAndBuyer(vesselId, tripId, buyerId)).thenReturn(summary);
+
+        mockMvc.perform(get("/api/v1/procurements/vessel/{vesselId}/trip/{tripId}/buyer/{buyerId}/lots",
+                        vesselId, tripId, buyerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vessel.name").value("FV Sagar Jyoti"))
+                .andExpect(jsonPath("$.trip.tripNo").value("TRP-20261204-620BD7"))
+                .andExpect(jsonPath("$.buyer.fullName").value("Agent One"))
+                .andExpect(jsonPath("$.totalLots").value(1))
+                .andExpect(jsonPath("$.lots[0].lotId").value("LOT-20261208-A1B2C3D4"))
+                .andExpect(jsonPath("$.lots[0].speciesName").value("Indian mackerel"))
+                .andExpect(jsonPath("$.lots[0].seller.fullName").value("Akash Kamble"))
+                .andExpect(jsonPath("$.lots[0].catchRecord.catchNo").value("CAT-20261203-DBF498"));
     }
 }
