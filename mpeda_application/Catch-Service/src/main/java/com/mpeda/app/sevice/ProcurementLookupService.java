@@ -24,14 +24,14 @@ import java.util.*;
 @Service
 public class ProcurementLookupService {
 
-    private static final String QUERY_VESSEL_BY_ID =
+    private static final String QUERY_VESSELS_BY_IDS =
             "SELECT id, registration_no, name, imo_no, owner_id, flag_country, license_no, " +
-            "call_sign, home_port, size, address, status FROM vessels WHERE id = :id";
+            "call_sign, home_port, size, address, status FROM vessels WHERE id IN (:ids)";
 
-    private static final String QUERY_TRIP_BY_ID =
+    private static final String QUERY_TRIPS_BY_IDS =
             "SELECT id, trip_no, vessel_id, master_user_id, captain_name, departure_port_id, " +
             "departure_at, arrival_at, expected_return_at, status, fishing_area_code " +
-            "FROM trips WHERE id = :id";
+            "FROM trips WHERE id IN (:ids)";
 
     private static final String QUERY_USERS_BY_IDS =
             "SELECT id, user_id, first_name, middle_name, last_name, mobile_number, email, " +
@@ -104,13 +104,22 @@ public class ProcurementLookupService {
     }
 
     public Map<String, Object> findVesselById(UUID vesselId) {
-        if (vesselId == null || masterdataJdbc == null) {
+        if (vesselId == null) return Map.of();
+        return findVesselsByIds(List.of(vesselId)).getOrDefault(vesselId, Map.of());
+    }
+
+    public Map<UUID, Map<String, Object>> findVesselsByIds(Collection<UUID> vesselIds) {
+        Set<UUID> ids = distinctNonNull(vesselIds);
+        if (ids.isEmpty() || masterdataJdbc == null) {
             return Map.of();
         }
         try {
-            Map<String, Object> data = new LinkedHashMap<>();
-            masterdataJdbc.query(QUERY_VESSEL_BY_ID, new MapSqlParameterSource("id", vesselId), rs -> {
-                data.put("vesselId", rs.getObject("id", UUID.class));
+            Map<UUID, Map<String, Object>> vessels = new HashMap<>();
+            masterdataJdbc.query(QUERY_VESSELS_BY_IDS, new MapSqlParameterSource("ids", ids), rs -> {
+                UUID id = rs.getObject("id", UUID.class);
+                if (id == null) return;
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("vesselId", id);
                 putIfNotBlank(data, "registrationNo", rs.getString("registration_no"));
                 putIfNotBlank(data, "name", rs.getString("name"));
                 putIfNotBlank(data, "imoNo", rs.getString("imo_no"));
@@ -122,31 +131,59 @@ public class ProcurementLookupService {
                 putIfNotBlank(data, "size", rs.getString("size"));
                 putIfNotBlank(data, "address", rs.getString("address"));
                 putIfNotBlank(data, "status", rs.getString("status"));
+                vessels.put(id, data);
             });
-            Object homePortObj = data.get("homePort");
-            if (homePortObj instanceof UUID homePortId) {
-                Map<String, Object> harbour = findHarbourById(homePortId);
-                if (!harbour.isEmpty()) {
-                    putIfNotBlank(data, "homePortName", (String) harbour.get("name"));
-                    putIfNotBlank(data, "homePortCode", (String) harbour.get("code"));
-                    putIfNotBlank(data, "homePortState", (String) harbour.get("state"));
+            Set<UUID> ownerIds = new LinkedHashSet<>();
+            for (Map<String, Object> data : vessels.values()) {
+                Object homePortObj = data.get("homePort");
+                if (homePortObj instanceof UUID homePortId) {
+                    Map<String, Object> harbour = findHarbourById(homePortId);
+                    if (!harbour.isEmpty()) {
+                        putIfNotBlank(data, "homePortName", (String) harbour.get("name"));
+                        putIfNotBlank(data, "homePortCode", (String) harbour.get("code"));
+                        putIfNotBlank(data, "homePortState", (String) harbour.get("state"));
+                    }
+                }
+                if (data.get("ownerId") instanceof UUID ownerId) {
+                    ownerIds.add(ownerId);
                 }
             }
-            return data;
+            if (!ownerIds.isEmpty()) {
+                Map<UUID, Map<String, Object>> owners = findUsersByIds(ownerIds);
+                for (Map<String, Object> data : vessels.values()) {
+                    if (data.get("ownerId") instanceof UUID ownerId) {
+                        Map<String, Object> owner = owners.get(ownerId);
+                        if (owner != null && !owner.isEmpty()) {
+                            putIfNotBlank(data, "ownerName", (String) owner.get("fullName"));
+                            data.put("owner", owner);
+                        }
+                    }
+                }
+            }
+            return vessels;
         } catch (Exception ex) {
-            log.warn("Failed to look up vessel {} from masterdata_db: {}", vesselId, ex.getMessage());
+            log.warn("Failed to look up vessels from masterdata_db: {}", ex.getMessage());
             return Map.of();
         }
     }
 
     public Map<String, Object> findTripById(UUID tripId) {
-        if (tripId == null || vesseltripJdbc == null) {
+        if (tripId == null) return Map.of();
+        return findTripsByIds(List.of(tripId)).getOrDefault(tripId, Map.of());
+    }
+
+    public Map<UUID, Map<String, Object>> findTripsByIds(Collection<UUID> tripIds) {
+        Set<UUID> ids = distinctNonNull(tripIds);
+        if (ids.isEmpty() || vesseltripJdbc == null) {
             return Map.of();
         }
         try {
-            Map<String, Object> data = new LinkedHashMap<>();
-            vesseltripJdbc.query(QUERY_TRIP_BY_ID, new MapSqlParameterSource("id", tripId), rs -> {
-                data.put("tripId", rs.getObject("id", UUID.class));
+            Map<UUID, Map<String, Object>> trips = new HashMap<>();
+            vesseltripJdbc.query(QUERY_TRIPS_BY_IDS, new MapSqlParameterSource("ids", ids), rs -> {
+                UUID id = rs.getObject("id", UUID.class);
+                if (id == null) return;
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("tripId", id);
                 putIfNotBlank(data, "tripNo", rs.getString("trip_no"));
                 putIfNotNull(data, "vesselId", rs.getObject("vessel_id", UUID.class));
                 putIfNotNull(data, "masterUserId", rs.getObject("master_user_id", UUID.class));
@@ -157,21 +194,35 @@ public class ProcurementLookupService {
                 putTimestamp(data, "expectedReturnAt", rs, "expected_return_at");
                 putIfNotBlank(data, "status", rs.getString("status"));
                 putIfNotBlank(data, "fishingAreaCode", rs.getString("fishing_area_code"));
+                trips.put(id, data);
             });
-            Object depPortObj = data.get("departurePortId");
-            if (depPortObj instanceof UUID depPortId) {
-                Map<String, Object> harbour = findHarbourById(depPortId);
-                if (!harbour.isEmpty()) {
-                    putIfNotBlank(data, "departurePortName", (String) harbour.get("name"));
-                    putIfNotBlank(data, "departurePortCode", (String) harbour.get("code"));
-                    putIfNotBlank(data, "departurePortState", (String) harbour.get("state"));
+            for (Map<String, Object> data : trips.values()) {
+                Object depPortObj = data.get("departurePortId");
+                if (depPortObj instanceof UUID depPortId) {
+                    Map<String, Object> harbour = findHarbourById(depPortId);
+                    if (!harbour.isEmpty()) {
+                        putIfNotBlank(data, "departurePortName", (String) harbour.get("name"));
+                        putIfNotBlank(data, "departurePortCode", (String) harbour.get("code"));
+                        putIfNotBlank(data, "departurePortState", (String) harbour.get("state"));
+                    }
                 }
             }
-            return data;
+            return trips;
         } catch (Exception ex) {
-            log.warn("Failed to look up trip {} from vessel_trip DB: {}", tripId, ex.getMessage());
+            log.warn("Failed to look up trips from vessel_trip DB: {}", ex.getMessage());
             return Map.of();
         }
+    }
+
+    private static Set<UUID> distinctNonNull(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        Set<UUID> set = new LinkedHashSet<>();
+        for (UUID id : ids) {
+            if (id != null) set.add(id);
+        }
+        return set;
     }
 
     public Map<UUID, Map<String, Object>> findUsersByIds(Collection<UUID> userIds) {

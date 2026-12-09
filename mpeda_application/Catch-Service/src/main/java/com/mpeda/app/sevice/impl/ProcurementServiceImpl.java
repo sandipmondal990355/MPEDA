@@ -1,5 +1,7 @@
 package com.mpeda.app.sevice.impl;
 
+import com.mpeda.app.dto.procurement.AgentDailyLotItemResponse;
+import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotItemResponse;
@@ -34,7 +36,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -356,6 +360,90 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .trip(trip)
                 .buyerId(buyerId)
                 .buyer(users.getOrDefault(buyerId, Map.of()))
+                .totalLots(lots.size())
+                .totalActualWeight(QuantityUtils.qty(totalActual))
+                .lots(lots)
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AgentDailyLotsResponse getTodayLotsByAgent(UUID agentId, LocalDate date) {
+        ZoneId istZone = ZoneId.of("Asia/Kolkata");
+        LocalDate targetDate = date != null ? date : LocalDate.now(clock.withZone(istZone));
+        OffsetDateTime startOfDay = targetDate.atStartOfDay(istZone).toOffsetDateTime();
+        OffsetDateTime endOfDay = targetDate.plusDays(1).atStartOfDay(istZone).toOffsetDateTime();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        List<Procurement> records = procurementRepository.findTodayLotsByAgent(agentId, startOfDay, endOfDay);
+
+        Set<UUID> vesselIds = new LinkedHashSet<>();
+        Set<UUID> tripIds = new LinkedHashSet<>();
+        Set<UUID> userIds = new LinkedHashSet<>();
+        userIds.add(agentId);
+        Set<UUID> speciesIds = new LinkedHashSet<>();
+        Set<UUID> catchIds = new LinkedHashSet<>();
+        BigDecimal totalActual = BigDecimal.ZERO;
+
+        for (Procurement p : records) {
+            if (p.getVesselId() != null) vesselIds.add(p.getVesselId());
+            if (p.getTripId() != null) tripIds.add(p.getTripId());
+            if (p.getSellerId() != null) userIds.add(p.getSellerId());
+            if (p.getSpeciesId() != null) speciesIds.add(p.getSpeciesId());
+            if (p.getCatchId() != null) catchIds.add(p.getCatchId());
+            if (p.getActualWeight() != null) totalActual = totalActual.add(p.getActualWeight());
+        }
+
+        Map<UUID, Map<String, Object>> vessels = (procurementLookupService != null && !vesselIds.isEmpty())
+                ? procurementLookupService.findVesselsByIds(vesselIds) : Map.of();
+        Map<UUID, Map<String, Object>> trips = (procurementLookupService != null && !tripIds.isEmpty())
+                ? procurementLookupService.findTripsByIds(tripIds) : Map.of();
+        Map<UUID, Map<String, Object>> users = procurementLookupService != null
+                ? procurementLookupService.findUsersByIds(userIds) : Map.of();
+        Map<UUID, String> speciesNames = speciesIds.isEmpty()
+                ? Map.of() : speciesLookupService.findSpeciesNamesByIds(speciesIds);
+        Map<UUID, Map<String, Object>> catchRecords = new HashMap<>();
+        if (!catchIds.isEmpty()) {
+            for (CatchRecord cr : catchRepository.findAllById(catchIds)) {
+                catchRecords.put(cr.getId(), toCatchMap(cr));
+            }
+        }
+
+        List<AgentDailyLotItemResponse> lots = records.stream().map(p -> {
+            boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
+                    && p.getLockedUntil() != null
+                    && p.getLockedUntil().isAfter(now);
+            return AgentDailyLotItemResponse.builder()
+                    .procurementId(p.getId())
+                    .lotId(p.getLotId())
+                    .vesselId(p.getVesselId())
+                    .vessel(vessels.getOrDefault(p.getVesselId(), Map.of()))
+                    .tripId(p.getTripId())
+                    .trip(trips.getOrDefault(p.getTripId(), Map.of()))
+                    .speciesId(p.getSpeciesId())
+                    .speciesName(speciesNames.get(p.getSpeciesId()))
+                    .catchId(p.getCatchId())
+                    .catchRecord(catchRecords.getOrDefault(p.getCatchId(), Map.of()))
+                    .sellerId(p.getSellerId())
+                    .seller(users.getOrDefault(p.getSellerId(), Map.of()))
+                    .estimatedWeightByCaptain(p.getEstimatedWeightByCaptain())
+                    .actualWeight(p.getActualWeight())
+                    .variance(p.getVariance())
+                    .availableQuantity(p.getAvailableQuantity())
+                    .reasons(p.getReasons() == null ? List.of() : new ArrayList<>(p.getReasons()))
+                    .comment(p.getComment())
+                    .status(p.getStatus())
+                    .locked(isLocked)
+                    .confirmedAt(p.getConfirmedAt())
+                    .createdAt(p.getCreatedAt())
+                    .updatedAt(p.getUpdatedAt())
+                    .build();
+        }).toList();
+
+        return AgentDailyLotsResponse.builder()
+                .agentId(agentId)
+                .agent(users.getOrDefault(agentId, Map.of()))
+                .date(targetDate)
                 .totalLots(lots.size())
                 .totalActualWeight(QuantityUtils.qty(totalActual))
                 .lots(lots)

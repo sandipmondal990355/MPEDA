@@ -46,6 +46,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -932,5 +933,58 @@ class ProcurementServiceImplTest {
         p.setStatus(status);
         p.setLockedUntil(lockedUntil);
         return p;
+    }
+
+    @Test
+    void getTodayLotsByAgent_fetchesTodayNonCancelledLotsWithFullEnrichment() {
+        UUID agentId = UUID.randomUUID();
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+
+        Procurement p = procurement(vesselId, tripId, speciesId, "1000.000", "824.500", "-175.500",
+                "175.500", "AGENT_RESERVED", OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC).plusMinutes(15));
+        p.setBuyerId(agentId);
+        p.setSellerId(sellerId);
+        p.setCatchId(catchId);
+        p.setLotId("LOT-20261207-A1B2C3D4");
+
+        CatchRecord cr = catchRecord(catchId, tripId, speciesId, "1000.000", CatchStatus.SUBMITTED);
+        ProcurementLookupService lookupService = mock(ProcurementLookupService.class);
+        ProcurementServiceImpl enrichedService = new ProcurementServiceImpl(
+                procurementRepository,
+                procurementCancellationRepository,
+                catchRepository,
+                new ProcurementMapper(),
+                speciesLookupService,
+                lookupService,
+                FIXED_CLOCK
+        );
+
+        when(procurementRepository.findTodayLotsByAgent(eq(agentId), any(), any()))
+                .thenReturn(List.of(p));
+        when(lookupService.findVesselsByIds(any())).thenReturn(Map.of(vesselId, Map.of("name", "FV Sagar Jyoti")));
+        when(lookupService.findTripsByIds(any())).thenReturn(Map.of(tripId, Map.of("tripNo", "TRP-20261204-620BD7")));
+        when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
+                agentId, Map.of("fullName", "Agent One"),
+                sellerId, Map.of("fullName", "Seller One")
+        ));
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Yellowfin Tuna"));
+        when(catchRepository.findAllById(any())).thenReturn(List.of(cr));
+
+        var result = enrichedService.getTodayLotsByAgent(agentId, null);
+
+        assertThat(result.getAgentId()).isEqualTo(agentId);
+        assertThat(result.getAgent()).containsEntry("fullName", "Agent One");
+        assertThat(result.getTotalLots()).isEqualTo(1);
+        assertThat(result.getTotalActualWeight()).isEqualByComparingTo("824.500");
+        assertThat(result.getLots().get(0).getLotId()).isEqualTo("LOT-20261207-A1B2C3D4");
+        assertThat(result.getLots().get(0).getVessel()).containsEntry("name", "FV Sagar Jyoti");
+        assertThat(result.getLots().get(0).getTrip()).containsEntry("tripNo", "TRP-20261204-620BD7");
+        assertThat(result.getLots().get(0).getSeller()).containsEntry("fullName", "Seller One");
+        assertThat(result.getLots().get(0).getSpeciesName()).isEqualTo("Yellowfin Tuna");
+        assertThat(result.getLots().get(0).getCatchRecord()).containsEntry("catchNo", "CAT-20261207-ABC123");
     }
 }

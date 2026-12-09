@@ -1,5 +1,6 @@
 package com.mpeda.app.controller;
 
+import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
@@ -25,11 +26,13 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -347,6 +350,36 @@ public class ProcurementController {
             )
             @PathVariable("buyerId") UUID buyerId) {
         return ResponseEntity.ok(procurementService.getLotsByVesselTripAndBuyer(vesselId, tripId, buyerId));
+    }
+
+    @Operation(
+            summary = "Fetch all non-cancelled lots for today by agentId [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Fetches all generated catch lots (`lotId` present) created today (or on optional `date` `YYYY-MM-DD`, IST) for the given `agentId` (`buyerId`),
+                    excluding any records with `CANCELLED` status. Enriches `agent`, `vessel`, `trip`, `seller`, `speciesName`, and `catchRecord` against all IDs.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Today's agent catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID format for agentId or invalid date format"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/agent/{agentId}/lots/today")
+    public ResponseEntity<AgentDailyLotsResponse> getTodayLotsByAgent(
+            @Parameter(
+                    description = "UUID of the agent (buyerId)",
+                    required = true,
+                    example = "11111111-1111-1111-1111-111111111111"
+            )
+            @PathVariable("agentId") UUID agentId,
+            @Parameter(
+                    description = "Optional date filter (YYYY-MM-DD, defaults to today in IST)",
+                    example = "2026-12-09"
+            )
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(procurementService.getTodayLotsByAgent(agentId, date));
     }
 
     @Operation(

@@ -1,5 +1,6 @@
 package com.mpeda.app.sevice;
 
+import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
@@ -9,6 +10,7 @@ import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,6 +34,8 @@ public interface ProcurementService {
     VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId, UUID tripId, UUID buyerId, UUID sellerId, List<UUID> speciesIds);
 
     CatchLotsSummaryResponse getLotsByVesselTripAndBuyer(UUID vesselId, UUID tripId, UUID buyerId);
+
+    AgentDailyLotsResponse getTodayLotsByAgent(UUID agentId, LocalDate date);
 
     LotDetailsResponse getByLotId(String lotId);
 

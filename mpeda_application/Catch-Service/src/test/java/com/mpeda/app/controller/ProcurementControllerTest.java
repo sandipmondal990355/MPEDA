@@ -1,6 +1,8 @@
 package com.mpeda.app.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mpeda.app.dto.procurement.AgentDailyLotItemResponse;
+import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotItemResponse;
@@ -23,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -488,5 +491,50 @@ class ProcurementControllerTest {
 
         mockMvc.perform(get("/api/v1/procurements/lot/{lotId}", "LOT-MISSING"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getTodayLotsByAgent_returnsEnrichedNonCancelledLots() throws Exception {
+        UUID agentId = UUID.randomUUID();
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+
+        AgentDailyLotItemResponse item = AgentDailyLotItemResponse.builder()
+                .procurementId(UUID.randomUUID())
+                .lotId("LOT-20261209-A1B2C3D4")
+                .vesselId(vesselId)
+                .vessel(Map.of("name", "FV Sagar Jyoti"))
+                .tripId(tripId)
+                .trip(Map.of("tripNo", "TRP-20261204-620BD7"))
+                .speciesName("Yellowfin Tuna")
+                .sellerId(sellerId)
+                .seller(Map.of("fullName", "Akash Kamble"))
+                .catchRecord(Map.of("catchNo", "CAT-20261203-DBF498"))
+                .actualWeight(new BigDecimal("824.500"))
+                .status("AGENT_RESERVED")
+                .build();
+
+        AgentDailyLotsResponse response = AgentDailyLotsResponse.builder()
+                .agentId(agentId)
+                .agent(Map.of("fullName", "Agent One"))
+                .date(LocalDate.of(2026, 12, 9))
+                .totalLots(1)
+                .totalActualWeight(new BigDecimal("824.500"))
+                .lots(List.of(item))
+                .build();
+
+        when(procurementService.getTodayLotsByAgent(agentId, null)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/procurements/agent/{agentId}/lots/today", agentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.agentId").value(agentId.toString()))
+                .andExpect(jsonPath("$.agent.fullName").value("Agent One"))
+                .andExpect(jsonPath("$.totalLots").value(1))
+                .andExpect(jsonPath("$.lots[0].lotId").value("LOT-20261209-A1B2C3D4"))
+                .andExpect(jsonPath("$.lots[0].vessel.name").value("FV Sagar Jyoti"))
+                .andExpect(jsonPath("$.lots[0].trip.tripNo").value("TRP-20261204-620BD7"))
+                .andExpect(jsonPath("$.lots[0].seller.fullName").value("Akash Kamble"))
+                .andExpect(jsonPath("$.lots[0].speciesName").value("Yellowfin Tuna"));
     }
 }
