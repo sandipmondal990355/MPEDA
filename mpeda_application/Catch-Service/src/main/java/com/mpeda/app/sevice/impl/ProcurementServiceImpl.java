@@ -22,6 +22,7 @@ import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
 import com.mpeda.app.security.SecurityUtils;
+import com.mpeda.app.sevice.ProcurementEmailService;
 import com.mpeda.app.sevice.ProcurementLookupService;
 import com.mpeda.app.sevice.ProcurementService;
 import com.mpeda.app.sevice.SpeciesLookupService;
@@ -51,6 +52,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     private final ProcurementMapper procurementMapper;
     private final SpeciesLookupService speciesLookupService;
     private final ProcurementLookupService procurementLookupService;
+    private final ProcurementEmailService procurementEmailService;
     private final Clock clock;
 
     @Autowired
@@ -59,9 +61,11 @@ public class ProcurementServiceImpl implements ProcurementService {
                                   CatchRecordRepository catchRepository,
                                   ProcurementMapper procurementMapper,
                                   SpeciesLookupService speciesLookupService,
-                                  ProcurementLookupService procurementLookupService) {
+                                  ProcurementLookupService procurementLookupService,
+                                  ProcurementEmailService procurementEmailService) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
-                procurementMapper, speciesLookupService, procurementLookupService, Clock.systemUTC());
+                procurementMapper, speciesLookupService, procurementLookupService, procurementEmailService,
+                Clock.systemUTC());
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -71,7 +75,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                            SpeciesLookupService speciesLookupService,
                            Clock clock) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
-                procurementMapper, speciesLookupService, null, clock);
+                procurementMapper, speciesLookupService, null, null, clock);
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -81,12 +85,25 @@ public class ProcurementServiceImpl implements ProcurementService {
                            SpeciesLookupService speciesLookupService,
                            ProcurementLookupService procurementLookupService,
                            Clock clock) {
+        this(procurementRepository, procurementCancellationRepository, catchRepository,
+                procurementMapper, speciesLookupService, procurementLookupService, null, clock);
+    }
+
+    ProcurementServiceImpl(ProcurementRepository procurementRepository,
+                           ProcurementCancellationRepository procurementCancellationRepository,
+                           CatchRecordRepository catchRepository,
+                           ProcurementMapper procurementMapper,
+                           SpeciesLookupService speciesLookupService,
+                           ProcurementLookupService procurementLookupService,
+                           ProcurementEmailService procurementEmailService,
+                           Clock clock) {
         this.procurementRepository = procurementRepository;
         this.procurementCancellationRepository = procurementCancellationRepository;
         this.catchRepository = catchRepository;
         this.procurementMapper = procurementMapper;
         this.speciesLookupService = speciesLookupService;
         this.procurementLookupService = procurementLookupService;
+        this.procurementEmailService = procurementEmailService;
         this.clock = clock;
     }
 
@@ -242,6 +259,115 @@ public class ProcurementServiceImpl implements ProcurementService {
 
     @Override
     @Transactional
+    public List<ProcurementResponse> sendForPendingApproval(List<UUID> procurementIds) {
+        if (procurementIds == null || procurementIds.isEmpty()) {
+            throw new BadRequestException("At least one procurementId is required");
+        }
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (UUID id : procurementIds) {
+            if (id == null) {
+                throw new BadRequestException("procurementIds must not contain null values");
+            }
+            ids.add(id);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Map<UUID, Procurement> byId = new LinkedHashMap<>();
+        for (Procurement p : procurementRepository.findAllById(ids)) {
+            byId.put(p.getId(), p);
+        }
+
+        Set<UUID> sellerIds = new LinkedHashSet<>();
+        for (UUID id : ids) {
+            Procurement entity = byId.get(id);
+            if (entity == null) {
+                if (procurementCancellationRepository.existsByProcurementId(id)) {
+                    throw new ConflictException("Procurement " + id + " is already cancelled");
+                }
+                throw ResourceNotFoundException.of("Procurement", id);
+            }
+            if (ProcurementStatus.isPendingApprovalStatus(entity.getStatus())) {
+                throw new ConflictException("Procurement " + id + " is already in " + entity.getStatus() + " status");
+            }
+            if (ProcurementStatus.isReservedStatus(entity.getStatus())
+                    && entity.getLockedUntil() != null
+                    && !entity.getLockedUntil().isAfter(now)) {
+                throw new ConflictException("Procurement " + id + " reservation lock has expired");
+            }
+            if (entity.getSellerId() != null) {
+                sellerIds.add(entity.getSellerId());
+            }
+        }
+
+        Map<UUID, Map<String, Object>> sellerUsers = (procurementLookupService != null && !sellerIds.isEmpty())
+                ? procurementLookupService.findUsersByIds(sellerIds)
+                : Map.of();
+
+        List<Procurement> toSave = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            Procurement entity = byId.get(id);
+            Map<String, Object> sellerInfo = sellerUsers.get(entity.getSellerId());
+            String sellerRole = sellerInfo != null && sellerInfo.get("role") instanceof String r ? r : null;
+            entity.setStatus(ProcurementStatus.pendingApprovalStatusForRole(sellerRole));
+            entity.setLockedAt(null);
+            entity.setLockedUntil(null);
+            toSave.add(entity);
+        }
+
+        List<Procurement> saved = procurementRepository.saveAll(toSave);
+
+        if (procurementEmailService != null) {
+            Map<SellerLotKey, List<Procurement>> grouped = new LinkedHashMap<>();
+            for (Procurement p : saved) {
+                String lotKey = (p.getLotId() != null && !p.getLotId().isBlank())
+                        ? p.getLotId().trim()
+                        : p.getId().toString();
+                grouped.computeIfAbsent(new SellerLotKey(p.getSellerId(), lotKey), k -> new ArrayList<>()).add(p);
+            }
+            for (Map.Entry<SellerLotKey, List<Procurement>> entry : grouped.entrySet()) {
+                UUID sellerId = entry.getKey().sellerId();
+                List<Procurement> groupRecords = entry.getValue();
+                LotDetailsResponse lotDetails = buildLotDetailsResponse(groupRecords, now);
+                String sellerEmail = null;
+                Map<String, Object> sellerFromLookup = sellerUsers.get(sellerId);
+                if (sellerFromLookup != null && sellerFromLookup.get("email") instanceof String e && !e.isBlank()) {
+                    sellerEmail = e.trim();
+                } else if (lotDetails.getSeller() != null && lotDetails.getSeller().get("email") instanceof String e2 && !e2.isBlank()) {
+                    sellerEmail = e2.trim();
+                }
+                procurementEmailService.sendPendingApprovalNotification(sellerEmail, lotDetails);
+            }
+        }
+
+        return enrichSpeciesNames(saved.stream()
+                .map(p -> procurementMapper.toResponse(p, now))
+                .toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProcurementResponse> getAllPendingApprovals(String status,
+                                                            UUID sellerId,
+                                                            UUID buyerId,
+                                                            UUID vesselId,
+                                                            UUID tripId) {
+        String normalizedStatus = null;
+        if (status != null && !status.isBlank()) {
+            normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+            if (!ProcurementStatus.isPendingApprovalStatus(normalizedStatus)) {
+                throw new BadRequestException("Invalid pending approval status filter: " + status);
+            }
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        List<Procurement> records = procurementRepository.findAllPendingApproval(
+                normalizedStatus, sellerId, buyerId, vesselId, tripId);
+        return enrichSpeciesNames(records.stream()
+                .map(p -> procurementMapper.toResponse(p, now))
+                .toList());
+    }
+
+    @Override
+    @Transactional
     public VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                          UUID tripId,
                                                                          String status,
@@ -374,7 +500,10 @@ public class ProcurementServiceImpl implements ProcurementService {
             throw new ResourceNotFoundException("Procurement lot not found with lotId: " + normalizedLotId);
         }
 
-        OffsetDateTime now = OffsetDateTime.now(clock);
+        return buildLotDetailsResponse(records, OffsetDateTime.now(clock));
+    }
+
+    private LotDetailsResponse buildLotDetailsResponse(List<Procurement> records, OffsetDateTime now) {
         Procurement primary = records.get(0);
         UUID vesselId = primary.getVesselId();
         UUID tripId = primary.getTripId();
@@ -783,4 +912,6 @@ public class ProcurementServiceImpl implements ProcurementService {
             BigDecimal variance,
             BigDecimal availableQuantity
     ) {}
+
+    private record SellerLotKey(UUID sellerId, String lotKey) {}
 }

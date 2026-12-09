@@ -25,8 +25,9 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
               and (
                    :status is null
                    or (:status = 'RESERVED' and (p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\'))
+                   or (:status = 'PENDING_APPROVAL' and (p.status = 'PENDING_APPROVAL' or p.status like '%\\_PENDING\\_APPROVAL' escape '\\'))
                    or (:status = 'CONFIRMED' and (p.status = 'CONFIRMED' or p.status like '%\\_CONFIRMED' escape '\\'))
-                   or (:status <> 'RESERVED' and :status <> 'CONFIRMED' and p.status = :status)
+                   or (:status <> 'RESERVED' and :status <> 'PENDING_APPROVAL' and :status <> 'CONFIRMED' and p.status = :status)
               )
               and (:buyerId is null or p.buyerId = :buyerId)
             order by p.createdAt asc
@@ -35,6 +36,25 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
                                               @Param("tripId") UUID tripId,
                                               @Param("status") String status,
                                               @Param("buyerId") UUID buyerId);
+
+    @Query("""
+            select p from Procurement p
+            where (
+                   (:status is null and (p.status = 'PENDING_APPROVAL' or p.status like '%\\_PENDING\\_APPROVAL' escape '\\'))
+                   or (:status = 'PENDING_APPROVAL' and (p.status = 'PENDING_APPROVAL' or p.status like '%\\_PENDING\\_APPROVAL' escape '\\'))
+                   or (:status is not null and :status <> 'PENDING_APPROVAL' and p.status = :status)
+              )
+              and (:sellerId is null or p.sellerId = :sellerId)
+              and (:buyerId is null or p.buyerId = :buyerId)
+              and (:vesselId is null or p.vesselId = :vesselId)
+              and (:tripId is null or p.tripId = :tripId)
+            order by p.updatedAt desc, p.createdAt desc
+            """)
+    List<Procurement> findAllPendingApproval(@Param("status") String status,
+                                             @Param("sellerId") UUID sellerId,
+                                             @Param("buyerId") UUID buyerId,
+                                             @Param("vesselId") UUID vesselId,
+                                             @Param("tripId") UUID tripId);
 
     @Query("""
             select p from Procurement p

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
@@ -19,6 +20,7 @@ import com.mpeda.app.mapper.ProcurementMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
 import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
+import com.mpeda.app.sevice.ProcurementEmailService;
 import com.mpeda.app.sevice.ProcurementLookupService;
 import com.mpeda.app.sevice.SpeciesLookupService;
 import org.junit.jupiter.api.AfterEach;
@@ -892,6 +894,114 @@ class ProcurementServiceImplTest {
                 .isInstanceOf(ResourceNotFoundException.class);
         assertThatThrownBy(() -> enrichedService.getByLotId("  "))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void sendForPendingApproval_updatesStatusFromSellerRoleClearsLockAndSendsEmail() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId1 = UUID.randomUUID();
+        UUID sellerId2 = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        UUID p1Id = UUID.randomUUID();
+        UUID p2Id = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+
+        Procurement p1 = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
+                "10.000", "AGENT_RESERVED", now.plusMinutes(20));
+        p1.setId(p1Id);
+        p1.setBuyerId(buyerId);
+        p1.setSellerId(sellerId1);
+        p1.setCatchId(catchId);
+        p1.setLotId("LOT-20261209-AAAA1111");
+        p1.setLockedAt(now.minusMinutes(5));
+
+        Procurement p2 = procurement(vesselId, tripId, speciesId, "300.000", "290.000", "-10.000",
+                "10.000", "AGENT_RESERVED", now.plusMinutes(20));
+        p2.setId(p2Id);
+        p2.setBuyerId(buyerId);
+        p2.setSellerId(sellerId2);
+        p2.setCatchId(catchId);
+        p2.setLotId("LOT-20261209-BBBB2222");
+        p2.setLockedAt(now.minusMinutes(5));
+
+        ProcurementLookupService lookupService = mock(ProcurementLookupService.class);
+        ProcurementEmailService emailService = mock(ProcurementEmailService.class);
+        ProcurementServiceImpl approvalService = new ProcurementServiceImpl(
+                procurementRepository,
+                procurementCancellationRepository,
+                catchRepository,
+                new ProcurementMapper(),
+                speciesLookupService,
+                lookupService,
+                emailService,
+                FIXED_CLOCK
+        );
+
+        CatchRecord cr = catchRecord(catchId, tripId, speciesId, "250.000", CatchStatus.SUBMITTED);
+        when(procurementRepository.findAllById(Set.of(p1Id, p2Id))).thenReturn(List.of(p1, p2));
+        when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
+                sellerId1, Map.of("id", sellerId1, "role", "VESSEL_OWNER", "email", "owner@mpeda.in", "fullName", "Owner One"),
+                sellerId2, Map.of("id", sellerId2, "role", "AGENT", "email", "agent@mpeda.in", "fullName", "Agent Two"),
+                buyerId, Map.of("id", buyerId, "role", "EXPORTER", "email", "buyer@mpeda.in", "fullName", "Buyer One")
+        ));
+        when(lookupService.findVesselById(vesselId)).thenReturn(Map.of("vesselId", vesselId, "name", "FV Sagar Jyoti"));
+        when(lookupService.findTripById(tripId)).thenReturn(Map.of("tripId", tripId, "tripNo", "TRP-01"));
+        when(lookupService.findSpeciesByIds(Set.of(speciesId))).thenReturn(Map.of(
+                speciesId, Map.of("speciesId", speciesId, "faoCode", "RAG", "speciesName", "Indian mackerel")
+        ));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
+                .thenReturn(Map.of(speciesId, "Indian mackerel"));
+        when(catchRepository.findAllById(Set.of(catchId))).thenReturn(List.of(cr));
+        when(procurementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<ProcurementResponse> result = approvalService.sendForPendingApproval(List.of(p1Id, p2Id));
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
+        assertThat(result.get(0).isLocked()).isFalse();
+        assertThat(result.get(0).getLockedAt()).isNull();
+        assertThat(result.get(0).getLockedUntil()).isNull();
+        assertThat(result.get(1).getStatus()).isEqualTo("AGENT_PENDING_APPROVAL");
+        assertThat(result.get(1).isLocked()).isFalse();
+
+        ArgumentCaptor<LotDetailsResponse> lotCaptor = ArgumentCaptor.forClass(LotDetailsResponse.class);
+        verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("owner@mpeda.in"), lotCaptor.capture());
+        assertThat(lotCaptor.getValue().getLotId()).isEqualTo("LOT-20261209-AAAA1111");
+        assertThat(lotCaptor.getValue().getVesselName()).isEqualTo("FV Sagar Jyoti");
+        assertThat(lotCaptor.getValue().getTripNo()).isEqualTo("TRP-01");
+        assertThat(lotCaptor.getValue().getProcurements()).hasSize(1);
+        assertThat(lotCaptor.getValue().getProcurements().get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
+
+        verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("agent@mpeda.in"), any(LotDetailsResponse.class));
+    }
+
+    @Test
+    void getAllPendingApprovals_fetchesAllOrFiltersByPendingApprovalStatus() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+
+        Procurement p1 = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
+                "10.000", "VESSEL_OWNER_PENDING_APPROVAL", null);
+        Procurement p2 = procurement(vesselId, tripId, speciesId, "300.000", "290.000", "-10.000",
+                "10.000", "AGENT_PENDING_APPROVAL", null);
+
+        when(procurementRepository.findAllPendingApproval(null, null, null, null, null))
+                .thenReturn(List.of(p1, p2));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
+                .thenReturn(Map.of(speciesId, "Indian mackerel"));
+
+        List<ProcurementResponse> all = service.getAllPendingApprovals(null, null, null, null, null);
+        assertThat(all).hasSize(2);
+        assertThat(all).extracting(ProcurementResponse::getStatus)
+                .containsExactly("VESSEL_OWNER_PENDING_APPROVAL", "AGENT_PENDING_APPROVAL");
+
+        assertThatThrownBy(() -> service.getAllPendingApprovals("CONFIRMED", null, null, null, null))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("pending approval");
     }
 
     private static void setJwtRole(String role) {

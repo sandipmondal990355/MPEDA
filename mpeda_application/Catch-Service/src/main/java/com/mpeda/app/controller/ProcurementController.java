@@ -133,6 +133,71 @@ public class ProcurementController {
     }
 
     @Operation(
+            summary = "Submit procurements for seller pending approval & send email [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Transitions one or more procurements (1 to 50 `procurementIds`) to `<SELLER_ROLE>_PENDING_APPROVAL`
+                    (e.g., `VESSEL_OPERATOR_PENDING_APPROVAL`, `VESSEL_OWNER_PENDING_APPROVAL`, `AGENT_PENDING_APPROVAL`)
+                    resolved from each record's `sellerId` role in `Identity-Service`, clears any reservation lock,
+                    and sends an email notification to the respective `sellerId` email address containing the enriched lot details (`/api/v1/procurements/lot/{lotId}` payload).
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Procurements moved to *_PENDING_APPROVAL and email notifications triggered"),
+            @ApiResponse(responseCode = "400", description = "Validation failed - procurementIds must contain 1 to 50 valid UUIDs"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "One or more procurementId values not found"),
+            @ApiResponse(responseCode = "409", description = "Conflict - One or more procurements are already pending approval, already cancelled, or expired")
+    })
+    @PostMapping("/pending-approval")
+    public ResponseEntity<List<ProcurementResponse>> sendForPendingApproval(
+            @Parameter(
+                    description = "One or more procurement UUIDs to mark as *_PENDING_APPROVAL",
+                    required = true,
+                    example = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            )
+            @RequestParam("procurementIds")
+            @NotEmpty(message = "At least one procurementId is required")
+            @Size(min = 1, max = 50)
+            List<@NotNull(message = "procurementId must not be null") UUID> procurementIds) {
+        return ResponseEntity.ok(procurementService.sendForPendingApproval(procurementIds));
+    }
+
+    @Operation(
+            summary = "Get all procurements pending approval [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Retrieves all procurement records in `PENDING_APPROVAL` or any role-prefixed `*_PENDING_APPROVAL` status
+                    (such as `VESSEL_OWNER_PENDING_APPROVAL`, `VESSEL_OPERATOR_PENDING_APPROVAL`, or `AGENT_PENDING_APPROVAL`),
+                    with optional filters for exact `status`, `sellerId`, `buyerId`, `vesselId`, and `tripId`.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Pending approval procurement records retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid status or UUID parameter"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/pending-approval")
+    public ResponseEntity<List<ProcurementResponse>> getAllPendingApprovals(
+            @Parameter(
+                    description = "Optional filter by pending approval status (e.g., PENDING_APPROVAL, VESSEL_OWNER_PENDING_APPROVAL, AGENT_PENDING_APPROVAL)",
+                    schema = @Schema(implementation = ProcurementStatus.class),
+                    example = "VESSEL_OWNER_PENDING_APPROVAL"
+            )
+            @RequestParam(value = "status", required = false) String status,
+            @Parameter(description = "Optional filter by seller UUID")
+            @RequestParam(value = "sellerId", required = false) UUID sellerId,
+            @Parameter(description = "Optional filter by buyer UUID")
+            @RequestParam(value = "buyerId", required = false) UUID buyerId,
+            @Parameter(description = "Optional filter by vessel UUID")
+            @RequestParam(value = "vesselId", required = false) UUID vesselId,
+            @Parameter(description = "Optional filter by trip UUID")
+            @RequestParam(value = "tripId", required = false) UUID tripId) {
+        return ResponseEntity.ok(
+                procurementService.getAllPendingApprovals(status, sellerId, buyerId, vesselId, tripId));
+    }
+
+    @Operation(
             summary = "Get all procurements by vesselId and tripId [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Retrieves all active/confirmed procurement and weight variance records for a given `vesselId` and `tripId`, optionally filtered by `status` and/or `buyerId`.

@@ -31,7 +31,7 @@ import java.util.UUID;
                 @Index(name = "idx_procurement_status_locked_until", columnList = "status, locked_until")
         }
 )
-@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND (status = 'CONFIRMED' OR status LIKE '%_CONFIRMED' OR status = 'RESERVED' OR status LIKE '%_RESERVED')")
+@Check(constraints = "estimated_weight_by_captain > 0 AND actual_weight > 0 AND available_quantity >= 0 AND (status = 'CONFIRMED' OR status LIKE '%_CONFIRMED' OR status = 'RESERVED' OR status LIKE '%_RESERVED' OR status = 'PENDING_APPROVAL' OR status LIKE '%_PENDING_APPROVAL')")
 @Getter
 @Setter
 @NoArgsConstructor

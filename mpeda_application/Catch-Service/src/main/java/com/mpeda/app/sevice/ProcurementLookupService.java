@@ -34,9 +34,13 @@ public class ProcurementLookupService {
             "FROM trips WHERE id = :id";
 
     private static final String QUERY_USERS_BY_IDS =
-            "SELECT id, user_id, first_name, middle_name, last_name, mobile_number, email, " +
-            "registration_number, organization_details, home_port, status " +
-            "FROM users WHERE id IN (:ids)";
+            "SELECT u.id, u.user_id, u.first_name, u.middle_name, u.last_name, u.mobile_number, u.email, " +
+            "u.registration_number, u.organization_details, u.home_port, u.status, r.name AS role_name " +
+            "FROM users u " +
+            "LEFT JOIN user_roles ur ON ur.user_id = u.user_id AND ur.is_active = true " +
+            "LEFT JOIN roles r ON r.id = ur.role_id AND r.is_active = true " +
+            "WHERE u.id IN (:ids) " +
+            "ORDER BY ur.assigned_at ASC NULLS LAST";
 
     private static final String QUERY_SPECIES_BY_IDS =
             "SELECT id, faocode, common_name, scientific_name, active FROM species WHERE id IN (:ids)";
@@ -190,6 +194,20 @@ public class ProcurementLookupService {
             identityJdbc.query(QUERY_USERS_BY_IDS, new MapSqlParameterSource("ids", ids), rs -> {
                 UUID id = rs.getObject("id", UUID.class);
                 if (id == null) return;
+                String roleName = rs.getString("role_name");
+                Map<String, Object> existing = users.get(id);
+                if (existing != null) {
+                    if (roleName != null && !roleName.isBlank()) {
+                        @SuppressWarnings("unchecked")
+                        List<String> roleList = (List<String>) existing.computeIfAbsent("roles", k -> new ArrayList<String>());
+                        String trimmedRole = roleName.trim();
+                        if (!roleList.contains(trimmedRole)) {
+                            roleList.add(trimmedRole);
+                        }
+                        existing.putIfAbsent("role", trimmedRole);
+                    }
+                    return;
+                }
                 Map<String, Object> data = new LinkedHashMap<>();
                 data.put("id", id);
                 putIfNotBlank(data, "userId", rs.getString("user_id"));
@@ -207,6 +225,13 @@ public class ProcurementLookupService {
                 putIfNotBlank(data, "organizationDetails", rs.getString("organization_details"));
                 putIfNotBlank(data, "homePort", rs.getString("home_port"));
                 putIfNotBlank(data, "status", rs.getString("status"));
+                List<String> roleList = new ArrayList<>();
+                if (roleName != null && !roleName.isBlank()) {
+                    String trimmedRole = roleName.trim();
+                    roleList.add(trimmedRole);
+                    data.put("role", trimmedRole);
+                }
+                data.put("roles", roleList);
                 users.put(id, data);
             });
             return users;

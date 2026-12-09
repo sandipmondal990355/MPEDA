@@ -165,6 +165,65 @@ class ProcurementControllerTest {
     }
 
     @Test
+    void sendForPendingApproval_acceptsQueryParamArrayAndReturnsUpdatedList() throws Exception {
+        UUID id1 = UUID.randomUUID();
+        UUID id2 = UUID.randomUUID();
+
+        List<ProcurementResponse> responses = List.of(
+                ProcurementResponse.builder()
+                        .id(id1)
+                        .status("VESSEL_OWNER_PENDING_APPROVAL")
+                        .locked(false)
+                        .build(),
+                ProcurementResponse.builder()
+                        .id(id2)
+                        .status("AGENT_PENDING_APPROVAL")
+                        .locked(false)
+                        .build()
+        );
+
+        when(procurementService.sendForPendingApproval(List.of(id1, id2))).thenReturn(responses);
+
+        mockMvc.perform(post("/api/v1/procurements/pending-approval")
+                        .param("procurementIds", id1.toString(), id2.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(id1.toString()))
+                .andExpect(jsonPath("$[0].status").value("VESSEL_OWNER_PENDING_APPROVAL"))
+                .andExpect(jsonPath("$[0].locked").value(false))
+                .andExpect(jsonPath("$[1].status").value("AGENT_PENDING_APPROVAL"));
+
+        verify(procurementService).sendForPendingApproval(List.of(id1, id2));
+
+        mockMvc.perform(post("/api/v1/procurements/pending-approval"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getAllPendingApprovals_returnsPendingApprovalRecords() throws Exception {
+        UUID id1 = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+
+        when(procurementService.getAllPendingApprovals("VESSEL_OWNER_PENDING_APPROVAL", sellerId, null, null, null))
+                .thenReturn(List.of(ProcurementResponse.builder()
+                        .id(id1)
+                        .sellerId(sellerId)
+                        .status("VESSEL_OWNER_PENDING_APPROVAL")
+                        .locked(false)
+                        .build()));
+
+        mockMvc.perform(get("/api/v1/procurements/pending-approval")
+                        .param("status", "VESSEL_OWNER_PENDING_APPROVAL")
+                        .param("sellerId", sellerId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(id1.toString()))
+                .andExpect(jsonPath("$[0].status").value("VESSEL_OWNER_PENDING_APPROVAL"));
+
+        verify(procurementService).getAllPendingApprovals("VESSEL_OWNER_PENDING_APPROVAL", sellerId, null, null, null);
+    }
+
+    @Test
     void getProcurementsByVesselAndTrip_returnsAggregatedList() throws Exception {
         UUID vesselId = UUID.randomUUID();
         UUID tripId = UUID.randomUUID();

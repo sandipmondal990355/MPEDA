@@ -18,6 +18,14 @@ public interface ProcurementService {
 
     List<ProcurementResponse> confirmProcurements(List<UUID> procurementIds);
 
+    List<ProcurementResponse> sendForPendingApproval(List<UUID> procurementIds);
+
+    List<ProcurementResponse> getAllPendingApprovals(String status,
+                                                     UUID sellerId,
+                                                     UUID buyerId,
+                                                     UUID vesselId,
+                                                     UUID tripId);
+
     VesselTripProcurementsResponse getProcurementsByVesselAndTrip(UUID vesselId,
                                                                   UUID tripId,
                                                                   String status,
