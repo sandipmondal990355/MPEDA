@@ -71,6 +71,20 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
 
     @Query("""
             select p from Procurement p
+            where p.buyerId = :agentId
+              and p.lotId is not null
+              and trim(p.lotId) <> ''
+              and p.status <> 'CANCELLED'
+              and p.createdAt >= :startOfDay
+              and p.createdAt < :endOfDay
+            order by p.createdAt desc
+            """)
+    List<Procurement> findTodayLotsByAgent(@Param("agentId") UUID agentId,
+                                           @Param("startOfDay") OffsetDateTime startOfDay,
+                                           @Param("endOfDay") OffsetDateTime endOfDay);
+
+    @Query("""
+            select p from Procurement p
             where p.lotId is not null
               and upper(trim(p.lotId)) = upper(trim(:lotId))
             order by p.createdAt asc
