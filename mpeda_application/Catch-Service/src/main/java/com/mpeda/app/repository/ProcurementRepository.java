@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -82,6 +83,19 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
     List<Procurement> findTodayLotsByAgent(@Param("agentId") UUID agentId,
                                            @Param("startOfDay") OffsetDateTime startOfDay,
                                            @Param("endOfDay") OffsetDateTime endOfDay);
+
+    @Query("""
+            select p from Procurement p
+            where p.tripId = :tripId
+              and p.catchId in :catchIds
+              and (
+                   p.status = 'RESERVED' or p.status like '%\\_RESERVED' escape '\\'
+                   or p.status = 'CONFIRMED' or p.status like '%\\_CONFIRMED' escape '\\'
+              )
+            order by p.updatedAt desc, p.createdAt desc
+            """)
+    List<Procurement> findActiveByTripIdAndCatchIds(@Param("tripId") UUID tripId,
+                                                    @Param("catchIds") Collection<UUID> catchIds);
 
     @Query("""
             select p from Procurement p

@@ -85,6 +85,9 @@ public class CatchResponse {
     @Schema(description = "Caught quantity (scaled to 3 decimal places)", example = "250.500")
     private BigDecimal quantity;
 
+    @Schema(description = "Remaining available quantity for procurement (KG) — from latest *_RESERVED or *_CONFIRMED procurement for (catchId, tripId, speciesId), or catch quantity if none exists", example = "175.500")
+    private BigDecimal availableQuantity;
+
     @Schema(description = "Normalized measurement unit", example = "KG")
     private String unit;
 

@@ -384,6 +384,7 @@ package com.mpeda.app.sevice.impl;
 
 import com.mpeda.app.dto.*;
 import com.mpeda.app.entity.CatchRecord;
+import com.mpeda.app.entity.Procurement;
 import com.mpeda.app.enums.CatchStatus;
 import com.mpeda.app.enums.SyncStatus;
 import com.mpeda.app.exception.BadRequestException;
@@ -391,11 +392,12 @@ import com.mpeda.app.exception.ConflictException;
 import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.mapper.CatchMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
+import com.mpeda.app.repository.ProcurementRepository;
 import com.mpeda.app.sevice.CatchService;
 import com.mpeda.app.sevice.SpeciesLookupService;
 import com.mpeda.app.utils.PageUtils;
 import com.mpeda.app.utils.QuantityUtils;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -408,7 +410,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class CatchServiceImpl implements CatchService {
 
     private static final Set<CatchStatus> EDITABLE_STATUSES =
@@ -417,6 +418,24 @@ public class CatchServiceImpl implements CatchService {
     private final CatchRecordRepository catchRepository;
     private final CatchMapper catchMapper;
     private final SpeciesLookupService speciesLookupService;
+    private final ProcurementRepository procurementRepository;
+
+    @Autowired
+    public CatchServiceImpl(CatchRecordRepository catchRepository,
+                            CatchMapper catchMapper,
+                            SpeciesLookupService speciesLookupService,
+                            ProcurementRepository procurementRepository) {
+        this.catchRepository = catchRepository;
+        this.catchMapper = catchMapper;
+        this.speciesLookupService = speciesLookupService;
+        this.procurementRepository = procurementRepository;
+    }
+
+    CatchServiceImpl(CatchRecordRepository catchRepository,
+                     CatchMapper catchMapper,
+                     SpeciesLookupService speciesLookupService) {
+        this(catchRepository, catchMapper, speciesLookupService, null);
+    }
 
     // ---------------------------------------------------------------- create
 
@@ -520,6 +539,7 @@ public class CatchServiceImpl implements CatchService {
         List<CatchResponse> speciesDetails = enrichSpeciesNames(records.stream()
                 .map(catchMapper::toResponse)
                 .toList());
+        enrichAvailableQuantities(tripId, speciesDetails);
         BigDecimal totalQuantity = QuantityUtils.qty(
                 records.stream()
                         .map(CatchRecord::getQuantity)
@@ -532,6 +552,38 @@ public class CatchServiceImpl implements CatchService {
                 .totalQuantity(totalQuantity)
                 .speciesDetails(speciesDetails)
                 .build();
+    }
+
+    private record ProcurementLookupKey(UUID catchId, UUID tripId, UUID speciesId) {}
+
+    private void enrichAvailableQuantities(UUID tripId, List<CatchResponse> speciesDetails) {
+        if (speciesDetails == null || speciesDetails.isEmpty()) {
+            return;
+        }
+        Map<ProcurementLookupKey, BigDecimal> latestAvailable = new HashMap<>();
+        if (procurementRepository != null && tripId != null) {
+            Set<UUID> catchIds = speciesDetails.stream()
+                    .map(CatchResponse::getId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (!catchIds.isEmpty()) {
+                List<Procurement> procurements = procurementRepository.findActiveByTripIdAndCatchIds(tripId, catchIds);
+                for (Procurement p : procurements) {
+                    ProcurementLookupKey key = new ProcurementLookupKey(p.getCatchId(), p.getTripId(), p.getSpeciesId());
+                    latestAvailable.putIfAbsent(key, p.getAvailableQuantity());
+                }
+            }
+        }
+        for (CatchResponse item : speciesDetails) {
+            ProcurementLookupKey key = new ProcurementLookupKey(item.getId(), item.getTripId(), item.getSpeciesId());
+            BigDecimal available = latestAvailable.get(key);
+            if (available == null && item.getQuantity() != null) {
+                available = QuantityUtils.qty(item.getQuantity());
+            } else if (available != null) {
+                available = QuantityUtils.qty(available);
+            }
+            item.setAvailableQuantity(available);
+        }
     }
 
     // ---------------------------------------------------------------- update
