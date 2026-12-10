@@ -189,7 +189,9 @@ class ProcurementServiceImplTest {
 
     @Test
     void createProcurement_confirmedStatusWithAgentRole_setsAgentConfirmedAndRemovesLock() {
-        setJwtRole("AGENT");
+        UUID approverId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
+        setJwtRoleAndUserId("AGENT", approverId);
 
         UUID tripId = UUID.randomUUID();
         UUID speciesId = UUID.randomUUID();
@@ -211,6 +213,7 @@ class ProcurementServiceImplTest {
         CreateProcurementRequest request = CreateProcurementRequest.builder()
                 .buyerId(UUID.randomUUID())
                 .sellerId(UUID.randomUUID())
+                .captainId(captainId)
                 .speciesId(speciesId)
                 .vesselId(UUID.randomUUID())
                 .tripId(tripId)
@@ -228,13 +231,16 @@ class ProcurementServiceImplTest {
         assertThat(response.getLockedAt()).isNull();
         assertThat(response.getLockedUntil()).isNull();
         assertThat(response.getConfirmedAt()).isEqualTo(expectedNow);
+        assertThat(response.getCaptainId()).isEqualTo(captainId);
+        assertThat(response.getApprovedBy()).isEqualTo(approverId);
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("300.000");
         assertThat(response.getVariance()).isEqualByComparingTo("-500.000");
     }
 
     @Test
     void confirmProcurements_confirmsMultipleReservedRecordsAndRemovesLocks() {
-        setJwtRole("AGENT");
+        UUID approverId = UUID.randomUUID();
+        setJwtRoleAndUserId("AGENT", approverId);
 
         UUID id1 = UUID.randomUUID();
         UUID id2 = UUID.randomUUID();
@@ -265,6 +271,7 @@ class ProcurementServiceImplTest {
             assertThat(resp.getLockedAt()).isNull();
             assertThat(resp.getLockedUntil()).isNull();
             assertThat(resp.getConfirmedAt()).isEqualTo(now);
+            assertThat(resp.getApprovedBy()).isEqualTo(approverId);
             assertThat(resp.getSpeciesName()).isEqualTo("Yellowfin Tuna");
         });
     }
@@ -609,6 +616,11 @@ class ProcurementServiceImplTest {
         when(procurementRepository.findConfirmedByCatchIdOrderByConfirmedAtDesc(catchId)).thenReturn(List.of());
         when(procurementRepository.sumConfirmedWeightByCatchId(catchId)).thenReturn(BigDecimal.ZERO);
 
+        UUID cancellerId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
+        setJwtRoleAndUserId("AGENT", cancellerId);
+        reserved.setCaptainId(captainId);
+
         CancelProcurementResponse response = service.cancelProcurement(
                 reservedId,
                 CancelProcurementRequest.builder()
@@ -621,7 +633,15 @@ class ProcurementServiceImplTest {
         assertThat(response.getActualWeight()).isEqualByComparingTo("0.000");
         assertThat(response.getVariance()).isEqualByComparingTo("0.000");
         assertThat(response.getAvailableQuantity()).isEqualByComparingTo("1000.000");
+        assertThat(response.getCaptainId()).isEqualTo(captainId);
+        assertThat(response.getCanceledBy()).isEqualTo(cancellerId);
         assertThat(response.getReasons()).containsExactly("Wrong weight entered");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ProcurementCancellation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(procurementCancellationRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getCaptainId()).isEqualTo(captainId);
+        assertThat(captor.getValue().get(0).getCanceledBy()).isEqualTo(cancellerId);
     }
 
     @Test
@@ -910,11 +930,13 @@ class ProcurementServiceImplTest {
         UUID p2Id = UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
 
+        UUID captainId = UUID.randomUUID();
         Procurement p1 = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
                 "10.000", "AGENT_RESERVED", now.plusMinutes(20));
         p1.setId(p1Id);
         p1.setBuyerId(buyerId);
         p1.setSellerId(sellerId1);
+        p1.setCaptainId(captainId);
         p1.setCatchId(catchId);
         p1.setLotId("LOT-20261209-AAAA1111");
         p1.setLockedAt(now.minusMinutes(5));
@@ -945,6 +967,7 @@ class ProcurementServiceImplTest {
         when(procurementRepository.findAllById(Set.of(p1Id, p2Id))).thenReturn(List.of(p1, p2));
         when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
                 sellerId1, Map.of("id", sellerId1, "role", "VESSEL_OWNER", "email", "owner@mpeda.in", "fullName", "Owner One"),
+                captainId, Map.of("id", captainId, "role", "CAPTAIN", "email", "captain@mpeda.in", "fullName", "Captain One"),
                 sellerId2, Map.of("id", sellerId2, "role", "AGENT", "email", "agent@mpeda.in", "fullName", "Agent Two"),
                 buyerId, Map.of("id", buyerId, "role", "EXPORTER", "email", "buyer@mpeda.in", "fullName", "Buyer One")
         ));
@@ -962,10 +985,12 @@ class ProcurementServiceImplTest {
 
         assertThat(result).hasSize(2);
         assertThat(result.get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
+        assertThat(result.get(0).getCaptainId()).isEqualTo(captainId);
         assertThat(result.get(0).isLocked()).isFalse();
         assertThat(result.get(0).getLockedAt()).isNull();
         assertThat(result.get(0).getLockedUntil()).isNull();
         assertThat(result.get(1).getStatus()).isEqualTo("AGENT_PENDING_APPROVAL");
+        assertThat(result.get(1).getCaptainId()).isNull();
         assertThat(result.get(1).isLocked()).isFalse();
 
         ArgumentCaptor<LotDetailsResponse> lotCaptor = ArgumentCaptor.forClass(LotDetailsResponse.class);
@@ -973,10 +998,72 @@ class ProcurementServiceImplTest {
         assertThat(lotCaptor.getValue().getLotId()).isEqualTo("LOT-20261209-AAAA1111");
         assertThat(lotCaptor.getValue().getVesselName()).isEqualTo("FV Sagar Jyoti");
         assertThat(lotCaptor.getValue().getTripNo()).isEqualTo("TRP-01");
+        assertThat(lotCaptor.getValue().getCaptainId()).isEqualTo(captainId);
+        assertThat(lotCaptor.getValue().getCaptain()).containsEntry("fullName", "Captain One");
         assertThat(lotCaptor.getValue().getProcurements()).hasSize(1);
         assertThat(lotCaptor.getValue().getProcurements().get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
 
+        verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("captain@mpeda.in"), any(LotDetailsResponse.class));
         verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("agent@mpeda.in"), any(LotDetailsResponse.class));
+    }
+
+    @Test
+    void sendForPendingApproval_whenStoredCaptainHasSameEmailAsSeller_deduplicatesEmail() {
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID buyerId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        UUID pId = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+
+        Procurement p = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
+                "10.000", "AGENT_RESERVED", now.plusMinutes(20));
+        p.setId(pId);
+        p.setBuyerId(buyerId);
+        p.setSellerId(sellerId);
+        p.setCaptainId(captainId);
+        p.setCatchId(catchId);
+        p.setLotId("LOT-20261210-CAP11111");
+
+        ProcurementLookupService lookupService = mock(ProcurementLookupService.class);
+        ProcurementEmailService emailService = mock(ProcurementEmailService.class);
+        ProcurementServiceImpl approvalService = new ProcurementServiceImpl(
+                procurementRepository,
+                procurementCancellationRepository,
+                catchRepository,
+                new ProcurementMapper(),
+                speciesLookupService,
+                lookupService,
+                emailService,
+                FIXED_CLOCK
+        );
+
+        CatchRecord cr = catchRecord(catchId, tripId, speciesId, "250.000", CatchStatus.SUBMITTED);
+        when(procurementRepository.findAllById(Set.of(pId))).thenReturn(List.of(p));
+        when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
+                sellerId, Map.of("id", sellerId, "role", "VESSEL_OWNER", "email", "shared@mpeda.in", "fullName", "Owner One"),
+                captainId, Map.of("id", captainId, "role", "CAPTAIN", "email", "SHARED@mpeda.in", "fullName", "Captain One"),
+                buyerId, Map.of("id", buyerId, "role", "AGENT", "email", "buyer@mpeda.in", "fullName", "Buyer One")
+        ));
+        when(lookupService.findVesselById(vesselId)).thenReturn(Map.of("vesselId", vesselId, "name", "FV Sagar Jyoti"));
+        when(lookupService.findTripById(tripId)).thenReturn(Map.of("tripId", tripId, "tripNo", "TRP-01"));
+        when(lookupService.findSpeciesByIds(Set.of(speciesId))).thenReturn(Map.of(
+                speciesId, Map.of("speciesId", speciesId, "speciesName", "Indian mackerel")
+        ));
+        when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
+                .thenReturn(Map.of(speciesId, "Indian mackerel"));
+        when(catchRepository.findAllById(Set.of(catchId))).thenReturn(List.of(cr));
+        when(procurementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<ProcurementResponse> result = approvalService.sendForPendingApproval(List.of(pId));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getCaptainId()).isEqualTo(captainId);
+        verify(emailService, org.mockito.Mockito.times(1))
+                .sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("shared@mpeda.in"), any(LotDetailsResponse.class));
     }
 
     @Test
@@ -984,14 +1071,18 @@ class ProcurementServiceImplTest {
         UUID vesselId = UUID.randomUUID();
         UUID tripId = UUID.randomUUID();
         UUID speciesId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
 
         Procurement p1 = procurement(vesselId, tripId, speciesId, "250.000", "240.000", "-10.000",
                 "10.000", "VESSEL_OWNER_PENDING_APPROVAL", null);
+        p1.setCaptainId(captainId);
         Procurement p2 = procurement(vesselId, tripId, speciesId, "300.000", "290.000", "-10.000",
                 "10.000", "AGENT_PENDING_APPROVAL", null);
 
-        when(procurementRepository.findAllPendingApproval(null, null, null, null, null))
+        when(procurementRepository.findAllPendingApproval(null, null, null, null, null, null))
                 .thenReturn(List.of(p1, p2));
+        when(procurementRepository.findAllPendingApproval(null, null, captainId, null, null, null))
+                .thenReturn(List.of(p1));
         when(speciesLookupService.findSpeciesNamesByIds(Set.of(speciesId)))
                 .thenReturn(Map.of(speciesId, "Indian mackerel"));
 
@@ -1000,6 +1091,10 @@ class ProcurementServiceImplTest {
         assertThat(all).extracting(ProcurementResponse::getStatus)
                 .containsExactly("VESSEL_OWNER_PENDING_APPROVAL", "AGENT_PENDING_APPROVAL");
 
+        List<ProcurementResponse> byCaptain = service.getAllPendingApprovals(null, null, captainId, null, null, null);
+        assertThat(byCaptain).hasSize(1);
+        assertThat(byCaptain.get(0).getCaptainId()).isEqualTo(captainId);
+
         assertThatThrownBy(() -> service.getAllPendingApprovals("CONFIRMED", null, null, null, null))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("pending approval");
@@ -1007,6 +1102,16 @@ class ProcurementServiceImplTest {
 
     private static void setJwtRole(String role) {
         JsonNode claims = OBJECT_MAPPER.createObjectNode().put("role", role);
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                "user-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
+        auth.setDetails(Map.of("claims", claims));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private static void setJwtRoleAndUserId(String role, UUID userId) {
+        JsonNode claims = OBJECT_MAPPER.createObjectNode()
+                .put("role", role)
+                .put("id", userId.toString());
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 "user-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role)));
         auth.setDetails(Map.of("claims", claims));

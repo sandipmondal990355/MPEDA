@@ -75,6 +75,7 @@ public class ProcurementController {
                                             {
                                               "buyerId": "11111111-1111-1111-1111-111111111111",
                                               "sellerId": "22222222-2222-2222-2222-222222222222",
+                                              "captainId": "44444444-4444-4444-4444-444444444444",
                                               "speciesId": "9026192c-c6ad-4164-a952-37ceede32032",
                                               "vesselId": "33333333-3333-3333-3333-333333333333",
                                               "tripId": "94db4b53-628e-4340-bcd4-c028b053daef",
@@ -106,11 +107,11 @@ public class ProcurementController {
     }
 
     @Operation(
-            summary = "Confirm one or more reserved procurements and remove locks [🔒 ANY_STAKEHOLDER]",
+            summary = "Confirm one or more reserved/pending-approval procurements and remove locks [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Confirms one or more active reserved procurements (`*_RESERVED` or `RESERVED`) passed via the `procurementIds` query parameter (1 to 50),
-                    updates each status to `<ROLE>_CONFIRMED` (e.g., `AGENT_CONFIRMED`) using the JWT `role` claim (or converting `<ROLE>_RESERVED` -> `<ROLE>_CONFIRMED`),
-                    and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
+                    Confirms one or more active reserved or pending-approval procurements (`*_RESERVED`, `RESERVED`, `*_PENDING_APPROVAL`, `PENDING_APPROVAL`) passed via the `procurementIds` query parameter (1 to 50),
+                    updates each status to `<ROLE>_CONFIRMED` (e.g., `AGENT_CONFIRMED`) using the JWT `role` claim (or converting `<ROLE>_RESERVED` / `<ROLE>_PENDING_APPROVAL` -> `<ROLE>_CONFIRMED`),
+                    records `approvedBy` from the authenticated JWT token (`id` claim), and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
                     """
     )
     @ApiResponses(value = {
@@ -136,12 +137,13 @@ public class ProcurementController {
     }
 
     @Operation(
-            summary = "Submit procurements for seller pending approval & send email [🔒 ANY_STAKEHOLDER]",
+            summary = "Submit procurements for seller/captain pending approval & send email [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Transitions one or more procurements (1 to 50 `procurementIds`) to `<SELLER_ROLE>_PENDING_APPROVAL`
                     (e.g., `VESSEL_OPERATOR_PENDING_APPROVAL`, `VESSEL_OWNER_PENDING_APPROVAL`, `AGENT_PENDING_APPROVAL`)
                     resolved from each record's `sellerId` role in `Identity-Service`, clears any reservation lock,
-                    and sends an email notification to the respective `sellerId` email address containing the enriched lot details (`/api/v1/procurements/lot/{lotId}` payload).
+                    and sends an email notification with the enriched lot details (`/api/v1/procurements/lot/{lotId}` payload)
+                    to the `sellerId` email address and—if `captainId` is present on that procurement record in the `procurement` table—to the captain's email address as well.
                     """
     )
     @ApiResponses(value = {
@@ -171,7 +173,7 @@ public class ProcurementController {
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Retrieves all procurement records in `PENDING_APPROVAL` or any role-prefixed `*_PENDING_APPROVAL` status
                     (such as `VESSEL_OWNER_PENDING_APPROVAL`, `VESSEL_OPERATOR_PENDING_APPROVAL`, or `AGENT_PENDING_APPROVAL`),
-                    with optional filters for exact `status`, `sellerId`, `buyerId`, `vesselId`, and `tripId`.
+                    with optional filters for exact `status`, `sellerId`, `captainId`, `buyerId`, `vesselId`, and `tripId`.
                     """
     )
     @ApiResponses(value = {
@@ -190,14 +192,20 @@ public class ProcurementController {
             @RequestParam(value = "status", required = false) String status,
             @Parameter(description = "Optional filter by seller UUID")
             @RequestParam(value = "sellerId", required = false) UUID sellerId,
+            @Parameter(description = "Optional filter by captain UUID")
+            @RequestParam(value = "captainId", required = false) UUID captainId,
             @Parameter(description = "Optional filter by buyer UUID")
             @RequestParam(value = "buyerId", required = false) UUID buyerId,
             @Parameter(description = "Optional filter by vessel UUID")
             @RequestParam(value = "vesselId", required = false) UUID vesselId,
             @Parameter(description = "Optional filter by trip UUID")
             @RequestParam(value = "tripId", required = false) UUID tripId) {
+        if (captainId == null) {
+            return ResponseEntity.ok(
+                    procurementService.getAllPendingApprovals(status, sellerId, buyerId, vesselId, tripId));
+        }
         return ResponseEntity.ok(
-                procurementService.getAllPendingApprovals(status, sellerId, buyerId, vesselId, tripId));
+                procurementService.getAllPendingApprovals(status, sellerId, captainId, buyerId, vesselId, tripId));
     }
 
     @Operation(
@@ -284,8 +292,8 @@ public class ProcurementController {
     @Operation(
             summary = "Cancel a reserved procurement and roll back weights [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Cancels an active reserved procurement (`*_RESERVED` or `RESERVED`), records `(procurementId, status=CANCELLED, cancelledReason, reasons)`
-                    in `procurement_cancellations`, deletes the reservation from `procurement`, and returns the rolled-back weights (`actualWeight`, `variance`, `availableQuantity`).
+                    Cancels an active reserved procurement (`*_RESERVED` or `RESERVED`), records `(procurementId, captainId, canceledBy, status=CANCELLED, cancelledReason, reasons)`
+                    in `procurement_cancellations` (`canceledBy` is resolved from the authenticated JWT token `id` claim), deletes the reservation from `procurement`, and returns the rolled-back weights (`actualWeight`, `variance`, `availableQuantity`).
                     Confirmed procurements (`CONFIRMED` / `*_CONFIRMED`) cannot be cancelled.
                     """
     )

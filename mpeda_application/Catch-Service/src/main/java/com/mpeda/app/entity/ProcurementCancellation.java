@@ -25,6 +25,8 @@ import java.util.UUID;
                 @Index(name = "idx_procurement_cancellations_catch_id", columnList = "catch_id"),
                 @Index(name = "idx_procurement_cancellations_buyer_id", columnList = "buyer_id"),
                 @Index(name = "idx_procurement_cancellations_seller_id", columnList = "seller_id"),
+                @Index(name = "idx_procurement_cancellations_captain_id", columnList = "captain_id"),
+                @Index(name = "idx_procurement_cancellations_canceled_by", columnList = "canceled_by"),
                 @Index(name = "idx_procurement_cancellations_species_id", columnList = "species_id")
         }
 )
@@ -49,6 +51,14 @@ public class ProcurementCancellation {
     /** Seller stakeholder UUID (vessel operator / captain / owner). */
     @Column(name = "seller_id")
     private UUID sellerId;
+
+    /** Optional captain stakeholder UUID (Identity-Service user UUID). */
+    @Column(name = "captain_id")
+    private UUID captainId;
+
+    /** Stakeholder UUID who cancelled this procurement (null on automatic expiry). */
+    @Column(name = "canceled_by")
+    private UUID canceledBy;
 
     /** Master species UUID; logical reference. */
     @Column(name = "species_id")

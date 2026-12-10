@@ -46,6 +46,12 @@ public class CancelProcurementResponse {
     @Schema(description = "UUID of the fishing trip", example = "94db4b53-628e-4340-bcd4-c028b053daef")
     private UUID tripId;
 
+    @Schema(description = "Optional UUID of the captain", example = "44444444-4444-4444-4444-444444444444")
+    private UUID captainId;
+
+    @Schema(description = "UUID of the stakeholder who cancelled the procurement (null on automatic expiry)")
+    private UUID canceledBy;
+
     @Schema(description = "UUID of the previous confirmed procurement on this catch if one exists, otherwise null", example = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
     private UUID previousProcurementId;
 

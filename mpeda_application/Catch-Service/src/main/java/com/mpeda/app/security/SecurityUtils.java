@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -147,6 +148,42 @@ public final class SecurityUtils {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Extracts the authenticated user's UUID from JWT claims ("id", "userUuid", "user_uuid",
+     * "userId", "user_id", or "sub"), or from the Authentication principal name if it is a valid UUID.
+     */
+    public static Optional<UUID> getCurrentUserId() {
+        Optional<JsonNode> claimsOpt = getCurrentClaims();
+        if (claimsOpt.isPresent()) {
+            JsonNode claims = claimsOpt.get();
+            for (String key : new String[]{"id", "userUuid", "user_uuid", "userId", "user_id", "sub"}) {
+                Optional<UUID> parsed = parseUuidNode(claims.get(key));
+                if (parsed.isPresent()) {
+                    return parsed;
+                }
+            }
+        }
+        return getCurrentUsername().flatMap(SecurityUtils::parseUuidString);
+    }
+
+    private static Optional<UUID> parseUuidNode(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return Optional.empty();
+        }
+        return parseUuidString(node.asText(null));
+    }
+
+    private static Optional<UUID> parseUuidString(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(UUID.fromString(raw.trim()));
+        } catch (IllegalArgumentException ignored) {
+            return Optional.empty();
+        }
     }
 
     private static Optional<String> normalizeClaimRole(JsonNode node) {

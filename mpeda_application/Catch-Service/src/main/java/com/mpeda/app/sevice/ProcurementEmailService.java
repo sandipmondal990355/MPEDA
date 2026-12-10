@@ -39,8 +39,10 @@ public class ProcurementEmailService {
 
     public void sendPendingApprovalNotification(String toEmail, LotDetailsResponse lotDetails) {
         if (toEmail == null || toEmail.isBlank()) {
-            log.warn("Skipping pending-approval email: seller email is missing for sellerId={}",
-                    lotDetails != null ? lotDetails.getSellerId() : null);
+            log.warn("Skipping pending-approval email: recipient email is missing for lotId={}, sellerId={}, captainId={}",
+                    lotDetails != null ? lotDetails.getLotId() : null,
+                    lotDetails != null ? lotDetails.getSellerId() : null,
+                    lotDetails != null ? lotDetails.getCaptainId() : null);
             return;
         }
         if (mailSender == null || fromEmail == null || fromEmail.isBlank()) {
@@ -66,7 +68,7 @@ public class ProcurementEmailService {
             helper.setText(buildHtmlBody(lotDetails), true);
 
             mailSender.send(message);
-            log.info("Sent pending-approval email for lotId={} to seller email={}",
+            log.info("Sent pending-approval email for lotId={} to recipient email={}",
                     lotDetails.getLotId(), toEmail.trim());
         } catch (Exception ex) {
             log.warn("Failed to send pending-approval email for lotId={} to {}: {}",
@@ -88,6 +90,9 @@ public class ProcurementEmailService {
         appendRow(sb, "Total Actual Weight (KG)", fmtDecimal(lot.getTotalActualWeight()));
         appendRow(sb, "Total Variance (KG)", fmtDecimal(lot.getTotalVariance()));
         appendRow(sb, "Total Available Quantity (KG)", fmtDecimal(lot.getTotalAvailableQuantity()));
+        if (lot.getApprovedBy() != null) {
+            appendRow(sb, "Approved By", str(lot.getApprovedBy()));
+        }
         sb.append("</table>");
 
         appendMapSection(sb, "Vessel Details", lot.getVessel(),
@@ -103,6 +108,11 @@ public class ProcurementEmailService {
 
         appendMapSection(sb, "Seller Details", lot.getSeller(),
                 Map.entry("Seller ID", str(lot.getSellerId())));
+
+        if (lot.getCaptainId() != null || (lot.getCaptain() != null && !lot.getCaptain().isEmpty())) {
+            appendMapSection(sb, "Captain Details", lot.getCaptain(),
+                    Map.entry("Captain ID", str(lot.getCaptainId())));
+        }
 
         appendMapSection(sb, "Species Details", lot.getSpecies(),
                 Map.entry("Species ID", str(lot.getSpeciesId())),

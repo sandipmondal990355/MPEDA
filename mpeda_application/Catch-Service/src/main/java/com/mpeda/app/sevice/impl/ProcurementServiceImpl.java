@@ -145,7 +145,7 @@ public class ProcurementServiceImpl implements ProcurementService {
 
         // Release and archive any expired 30-minute locks on this catch before evaluating lock status
         List<Procurement> expiredForCatch = procurementRepository.findExpiredReservationsForCatch(request.getCatchId(), now);
-        archiveAndDeleteCancelledProcurements(expiredForCatch, EXPIRED_LOCK_REASON, null, now);
+        archiveAndDeleteCancelledProcurements(expiredForCatch, EXPIRED_LOCK_REASON, null, null, now);
 
         List<Procurement> activeReserved = procurementRepository.findReservedByCatchId(request.getCatchId());
         for (Procurement locked : activeReserved) {
@@ -180,6 +180,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         Procurement entity = new Procurement();
         entity.setBuyerId(request.getBuyerId());
         entity.setSellerId(request.getSellerId());
+        entity.setCaptainId(request.getCaptainId());
         entity.setSpeciesId(request.getSpeciesId());
         entity.setVesselId(request.getVesselId());
         entity.setTripId(request.getTripId());
@@ -195,10 +196,12 @@ public class ProcurementServiceImpl implements ProcurementService {
         if (ProcurementStatus.isReservedStatus(targetStatus)) {
             entity.setLockedAt(now);
             entity.setLockedUntil(now.plusMinutes(LOCK_DURATION_MINUTES));
+            entity.setApprovedBy(null);
         } else {
             entity.setLockedAt(null);
             entity.setLockedUntil(null);
             entity.setConfirmedAt(now);
+            entity.setApprovedBy(SecurityUtils.getCurrentUserId().orElse(null));
         }
 
         Procurement saved = procurementRepository.save(entity);
@@ -242,9 +245,10 @@ public class ProcurementServiceImpl implements ProcurementService {
         }
 
         String jwtRole = SecurityUtils.getCurrentJwtRole().orElse(null);
+        UUID approvedBy = SecurityUtils.getCurrentUserId().orElse(null);
         List<Procurement> toSave = new ArrayList<>(ids.size());
         for (UUID id : ids) {
-            toSave.add(applyConfirmation(byId.get(id), jwtRole, now));
+            toSave.add(applyConfirmation(byId.get(id), jwtRole, approvedBy, now));
         }
         List<Procurement> saved = procurementRepository.saveAll(toSave);
         return enrichSpeciesNames(saved.stream()
@@ -252,12 +256,13 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .toList());
     }
 
-    private Procurement applyConfirmation(Procurement entity, String jwtRole, OffsetDateTime now) {
+    private Procurement applyConfirmation(Procurement entity, String jwtRole, UUID approvedBy, OffsetDateTime now) {
         String confirmedStatus = ProcurementStatus.toConfirmedFromReserved(entity.getStatus(), jwtRole);
         entity.setStatus(confirmedStatus);
         entity.setLockedAt(null);
         entity.setLockedUntil(null);
         entity.setConfirmedAt(now);
+        entity.setApprovedBy(approvedBy);
         return entity;
     }
 
@@ -281,7 +286,7 @@ public class ProcurementServiceImpl implements ProcurementService {
             byId.put(p.getId(), p);
         }
 
-        Set<UUID> sellerIds = new LinkedHashSet<>();
+        Set<UUID> userIds = new LinkedHashSet<>();
         for (UUID id : ids) {
             Procurement entity = byId.get(id);
             if (entity == null) {
@@ -299,18 +304,21 @@ public class ProcurementServiceImpl implements ProcurementService {
                 throw new ConflictException("Procurement " + id + " reservation lock has expired");
             }
             if (entity.getSellerId() != null) {
-                sellerIds.add(entity.getSellerId());
+                userIds.add(entity.getSellerId());
+            }
+            if (entity.getCaptainId() != null) {
+                userIds.add(entity.getCaptainId());
             }
         }
 
-        Map<UUID, Map<String, Object>> sellerUsers = (procurementLookupService != null && !sellerIds.isEmpty())
-                ? procurementLookupService.findUsersByIds(sellerIds)
+        Map<UUID, Map<String, Object>> lookupUsers = (procurementLookupService != null && !userIds.isEmpty())
+                ? procurementLookupService.findUsersByIds(userIds)
                 : Map.of();
 
         List<Procurement> toSave = new ArrayList<>(ids.size());
         for (UUID id : ids) {
             Procurement entity = byId.get(id);
-            Map<String, Object> sellerInfo = sellerUsers.get(entity.getSellerId());
+            Map<String, Object> sellerInfo = lookupUsers.get(entity.getSellerId());
             String sellerRole = sellerInfo != null && sellerInfo.get("role") instanceof String r ? r : null;
             entity.setStatus(ProcurementStatus.pendingApprovalStatusForRole(sellerRole));
             entity.setLockedAt(null);
@@ -321,25 +329,38 @@ public class ProcurementServiceImpl implements ProcurementService {
         List<Procurement> saved = procurementRepository.saveAll(toSave);
 
         if (procurementEmailService != null) {
-            Map<SellerLotKey, List<Procurement>> grouped = new LinkedHashMap<>();
+            Map<ApprovalLotKey, List<Procurement>> grouped = new LinkedHashMap<>();
             for (Procurement p : saved) {
                 String lotKey = (p.getLotId() != null && !p.getLotId().isBlank())
                         ? p.getLotId().trim()
                         : p.getId().toString();
-                grouped.computeIfAbsent(new SellerLotKey(p.getSellerId(), lotKey), k -> new ArrayList<>()).add(p);
+                grouped.computeIfAbsent(new ApprovalLotKey(p.getSellerId(), p.getCaptainId(), lotKey),
+                        k -> new ArrayList<>()).add(p);
             }
-            for (Map.Entry<SellerLotKey, List<Procurement>> entry : grouped.entrySet()) {
+            for (Map.Entry<ApprovalLotKey, List<Procurement>> entry : grouped.entrySet()) {
                 UUID sellerId = entry.getKey().sellerId();
+                UUID groupCaptainId = entry.getKey().captainId();
                 List<Procurement> groupRecords = entry.getValue();
                 LotDetailsResponse lotDetails = buildLotDetailsResponse(groupRecords, now);
-                String sellerEmail = null;
-                Map<String, Object> sellerFromLookup = sellerUsers.get(sellerId);
-                if (sellerFromLookup != null && sellerFromLookup.get("email") instanceof String e && !e.isBlank()) {
-                    sellerEmail = e.trim();
-                } else if (lotDetails.getSeller() != null && lotDetails.getSeller().get("email") instanceof String e2 && !e2.isBlank()) {
-                    sellerEmail = e2.trim();
+
+                String sellerEmail = extractUserEmail(lookupUsers.get(sellerId), lotDetails.getSeller());
+                String captainEmail = groupCaptainId != null
+                        ? extractUserEmail(lookupUsers.get(groupCaptainId), lotDetails.getCaptain())
+                        : null;
+
+                if (sellerEmail != null || groupCaptainId == null) {
+                    procurementEmailService.sendPendingApprovalNotification(sellerEmail, lotDetails);
+                } else {
+                    log.warn("Skipping pending-approval email for sellerId={}: seller email missing", sellerId);
                 }
-                procurementEmailService.sendPendingApprovalNotification(sellerEmail, lotDetails);
+
+                if (groupCaptainId != null) {
+                    if (captainEmail == null) {
+                        log.warn("Skipping pending-approval email for captainId={}: captain email missing", groupCaptainId);
+                    } else if (sellerEmail == null || !captainEmail.equalsIgnoreCase(sellerEmail)) {
+                        procurementEmailService.sendPendingApprovalNotification(captainEmail, lotDetails);
+                    }
+                }
             }
         }
 
@@ -352,6 +373,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     @Transactional(readOnly = true)
     public List<ProcurementResponse> getAllPendingApprovals(String status,
                                                             UUID sellerId,
+                                                            UUID captainId,
                                                             UUID buyerId,
                                                             UUID vesselId,
                                                             UUID tripId) {
@@ -364,7 +386,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         }
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<Procurement> records = procurementRepository.findAllPendingApproval(
-                normalizedStatus, sellerId, buyerId, vesselId, tripId);
+                normalizedStatus, sellerId, captainId, buyerId, vesselId, tripId);
         return enrichSpeciesNames(records.stream()
                 .map(p -> procurementMapper.toResponse(p, now))
                 .toList());
@@ -386,7 +408,7 @@ public class ProcurementServiceImpl implements ProcurementService {
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<Procurement> expired = procurementRepository.findExpiredReservationsForVesselAndTrip(vesselId, tripId, now);
-        archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, null, now);
+        archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, null, null, now);
 
         List<Procurement> records = procurementRepository.findByVesselIdAndTripId(vesselId, tripId, normalizedStatus, buyerId);
         return buildVesselTripResponse(vesselId, tripId, records, now);
@@ -552,6 +574,8 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .catchRecord(catchRecords.getOrDefault(p.getCatchId(), Map.of()))
                     .sellerId(p.getSellerId())
                     .seller(users.getOrDefault(p.getSellerId(), Map.of()))
+                    .captainId(p.getCaptainId())
+                    .approvedBy(p.getApprovedBy())
                     .estimatedWeightByCaptain(p.getEstimatedWeightByCaptain())
                     .actualWeight(p.getActualWeight())
                     .variance(p.getVariance())
@@ -615,6 +639,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         for (Procurement p : records) {
             if (p.getBuyerId() != null) userIds.add(p.getBuyerId());
             if (p.getSellerId() != null) userIds.add(p.getSellerId());
+            if (p.getCaptainId() != null) userIds.add(p.getCaptainId());
             if (p.getSpeciesId() != null) speciesIds.add(p.getSpeciesId());
             if (p.getCatchId() != null) catchIds.add(p.getCatchId());
             if (p.getEstimatedWeightByCaptain() != null) totalEstimated = totalEstimated.add(p.getEstimatedWeightByCaptain());
@@ -622,6 +647,17 @@ public class ProcurementServiceImpl implements ProcurementService {
             if (p.getVariance() != null) totalVariance = totalVariance.add(p.getVariance());
             if (p.getAvailableQuantity() != null) totalAvailable = totalAvailable.add(p.getAvailableQuantity());
         }
+
+        UUID captainId = records.stream()
+                .map(Procurement::getCaptainId)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+        UUID approvedBy = records.stream()
+                .map(Procurement::getApprovedBy)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
 
         Map<UUID, Map<String, Object>> users = procurementLookupService != null
                 ? procurementLookupService.findUsersByIds(userIds) : Map.of();
@@ -660,6 +696,9 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .buyer(users.getOrDefault(buyerId, Map.of()))
                 .sellerId(sellerId)
                 .seller(users.getOrDefault(sellerId, Map.of()))
+                .captainId(captainId)
+                .captain(captainId != null ? users.getOrDefault(captainId, Map.of()) : Map.of())
+                .approvedBy(approvedBy)
                 .speciesId(speciesId)
                 .speciesName(speciesNames.get(speciesId))
                 .species(primarySpecies)
@@ -690,6 +729,9 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .catchRecord(catchRecords.getOrDefault(p.getCatchId(), Map.of()))
                     .sellerId(p.getSellerId())
                     .seller(users.getOrDefault(p.getSellerId(), Map.of()))
+                    .captainId(p.getCaptainId())
+                    .captain(p.getCaptainId() != null ? users.getOrDefault(p.getCaptainId(), Map.of()) : Map.of())
+                    .approvedBy(p.getApprovedBy())
                     .estimatedWeightByCaptain(p.getEstimatedWeightByCaptain())
                     .actualWeight(p.getActualWeight())
                     .variance(p.getVariance())
@@ -766,7 +808,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         if (ProcurementStatus.isReservedStatus(entity.getStatus())
                 && entity.getLockedUntil() != null
                 && !entity.getLockedUntil().isAfter(now)) {
-            archiveAndDeleteCancelledProcurements(List.of(entity), EXPIRED_LOCK_REASON, null, now);
+            archiveAndDeleteCancelledProcurements(List.of(entity), EXPIRED_LOCK_REASON, null, null, now);
             RollbackSnapshot rolledBack = resolveRollbackSnapshot(entity);
 
             ProcurementResponse cancelledView = procurementMapper.toResponse(entity, now);
@@ -806,7 +848,8 @@ public class ProcurementServiceImpl implements ProcurementService {
 
         String reason = request.getCancelledReason().trim();
         List<String> cancellationReasons = resolveCancellationReasons(entity, request.getReasons());
-        archiveAndDeleteCancelledProcurements(List.of(entity), reason, cancellationReasons, now);
+        UUID canceledBy = SecurityUtils.getCurrentUserId().orElse(null);
+        archiveAndDeleteCancelledProcurements(List.of(entity), reason, cancellationReasons, canceledBy, now);
 
         RollbackSnapshot rolledBack = resolveRollbackSnapshot(entity);
         return CancelProcurementResponse.builder()
@@ -818,6 +861,8 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .catchId(entity.getCatchId())
                 .vesselId(entity.getVesselId())
                 .tripId(entity.getTripId())
+                .captainId(entity.getCaptainId())
+                .canceledBy(canceledBy)
                 .previousProcurementId(rolledBack.previousProcurementId())
                 .estimatedWeightByCaptain(rolledBack.estimatedWeightByCaptain())
                 .actualWeight(rolledBack.actualWeight())
@@ -849,7 +894,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     public int releaseExpiredLocks() {
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<Procurement> expired = procurementRepository.findAllExpiredReservations(now);
-        int released = archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, null, now);
+        int released = archiveAndDeleteCancelledProcurements(expired, EXPIRED_LOCK_REASON, null, null, now);
         if (released > 0) {
             log.info("Rolled back and archived {} expired procurement reservation lock(s) at {}", released, now);
         }
@@ -867,6 +912,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     private int archiveAndDeleteCancelledProcurements(List<Procurement> toCancel,
                                                        String reason,
                                                        List<String> overrideReasons,
+                                                       UUID canceledBy,
                                                        OffsetDateTime now) {
         if (toCancel == null || toCancel.isEmpty()) {
             return 0;
@@ -878,6 +924,8 @@ public class ProcurementServiceImpl implements ProcurementService {
                 cancellation.setProcurementId(procurement.getId());
                 cancellation.setBuyerId(procurement.getBuyerId());
                 cancellation.setSellerId(procurement.getSellerId());
+                cancellation.setCaptainId(procurement.getCaptainId());
+                cancellation.setCanceledBy(canceledBy);
                 cancellation.setSpeciesId(procurement.getSpeciesId());
                 cancellation.setVesselId(procurement.getVesselId());
                 cancellation.setTripId(procurement.getTripId());
@@ -1001,5 +1049,15 @@ public class ProcurementServiceImpl implements ProcurementService {
             BigDecimal availableQuantity
     ) {}
 
-    private record SellerLotKey(UUID sellerId, String lotKey) {}
+    private static String extractUserEmail(Map<String, Object> primaryUser, Map<String, Object> fallbackUser) {
+        if (primaryUser != null && primaryUser.get("email") instanceof String e && !e.isBlank()) {
+            return e.trim();
+        }
+        if (fallbackUser != null && fallbackUser.get("email") instanceof String e2 && !e2.isBlank()) {
+            return e2.trim();
+        }
+        return null;
+    }
+
+    private record ApprovalLotKey(UUID sellerId, UUID captainId, String lotKey) {}
 }

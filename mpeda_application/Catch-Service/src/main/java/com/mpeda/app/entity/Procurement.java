@@ -27,6 +27,8 @@ import java.util.UUID;
                 @Index(name = "idx_procurement_catch_id", columnList = "catch_id"),
                 @Index(name = "idx_procurement_buyer_id", columnList = "buyer_id"),
                 @Index(name = "idx_procurement_seller_id", columnList = "seller_id"),
+                @Index(name = "idx_procurement_captain_id", columnList = "captain_id"),
+                @Index(name = "idx_procurement_approved_by", columnList = "approved_by"),
                 @Index(name = "idx_procurement_species_id", columnList = "species_id"),
                 @Index(name = "idx_procurement_status_locked_until", columnList = "status, locked_until")
         }
@@ -49,6 +51,14 @@ public class Procurement {
     /** Seller stakeholder UUID (vessel operator / captain / owner). */
     @Column(name = "seller_id", nullable = false)
     private UUID sellerId;
+
+    /** Optional captain stakeholder UUID (Identity-Service user UUID). */
+    @Column(name = "captain_id")
+    private UUID captainId;
+
+    /** Stakeholder UUID who approved/confirmed this procurement. */
+    @Column(name = "approved_by")
+    private UUID approvedBy;
 
     /** Master species UUID; logical reference. */
     @Column(name = "species_id", nullable = false)

@@ -33,6 +33,7 @@ import java.util.List;
 public class OpenApiConfig {
 
     private static final String SECURITY_SCHEME_NAME = "BearerAuth";
+
     private static final String GATEWAY_PREFIX = "/catch";
 
     @Value("${openapi.server-url:auto}")

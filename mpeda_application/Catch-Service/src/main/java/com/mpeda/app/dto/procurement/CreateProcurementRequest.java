@@ -37,6 +37,13 @@ public class CreateProcurementRequest {
     private UUID sellerId;
 
     @Schema(
+            description = "[OPTIONAL] UUID of the captain (if assigned/applicable)",
+            example = "44444444-4444-4444-4444-444444444444",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED
+    )
+    private UUID captainId;
+
+    @Schema(
             description = "* [REQUIRED] UUID of the marine species",
             example = "9026192c-c6ad-4164-a952-37ceede32032",
             requiredMode = Schema.RequiredMode.REQUIRED

@@ -31,6 +31,12 @@ public class ProcurementCancellationResponse {
     @Schema(description = "UUID of the seller (vessel operator / captain)")
     private UUID sellerId;
 
+    @Schema(description = "Optional UUID of the captain")
+    private UUID captainId;
+
+    @Schema(description = "UUID of the stakeholder who cancelled the procurement (null on automatic expiry)")
+    private UUID canceledBy;
+
     @Schema(description = "UUID of the marine species")
     private UUID speciesId;
 

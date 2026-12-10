@@ -206,11 +206,13 @@ class ProcurementControllerTest {
     void getAllPendingApprovals_returnsPendingApprovalRecords() throws Exception {
         UUID id1 = UUID.randomUUID();
         UUID sellerId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
 
         when(procurementService.getAllPendingApprovals("VESSEL_OWNER_PENDING_APPROVAL", sellerId, null, null, null))
                 .thenReturn(List.of(ProcurementResponse.builder()
                         .id(id1)
                         .sellerId(sellerId)
+                        .captainId(captainId)
                         .status("VESSEL_OWNER_PENDING_APPROVAL")
                         .locked(false)
                         .build()));
@@ -221,9 +223,27 @@ class ProcurementControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(id1.toString()))
+                .andExpect(jsonPath("$[0].captainId").value(captainId.toString()))
                 .andExpect(jsonPath("$[0].status").value("VESSEL_OWNER_PENDING_APPROVAL"));
 
         verify(procurementService).getAllPendingApprovals("VESSEL_OWNER_PENDING_APPROVAL", sellerId, null, null, null);
+
+        when(procurementService.getAllPendingApprovals(null, null, captainId, null, null, null))
+                .thenReturn(List.of(ProcurementResponse.builder()
+                        .id(id1)
+                        .sellerId(sellerId)
+                        .captainId(captainId)
+                        .status("VESSEL_OWNER_PENDING_APPROVAL")
+                        .locked(false)
+                        .build()));
+
+        mockMvc.perform(get("/api/v1/procurements/pending-approval")
+                        .param("captainId", captainId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].captainId").value(captainId.toString()));
+
+        verify(procurementService).getAllPendingApprovals(null, null, captainId, null, null, null);
     }
 
     @Test

@@ -22,8 +22,17 @@ public interface ProcurementService {
 
     List<ProcurementResponse> sendForPendingApproval(List<UUID> procurementIds);
 
+    default List<ProcurementResponse> getAllPendingApprovals(String status,
+                                                             UUID sellerId,
+                                                             UUID buyerId,
+                                                             UUID vesselId,
+                                                             UUID tripId) {
+        return getAllPendingApprovals(status, sellerId, null, buyerId, vesselId, tripId);
+    }
+
     List<ProcurementResponse> getAllPendingApprovals(String status,
                                                      UUID sellerId,
+                                                     UUID captainId,
                                                      UUID buyerId,
                                                      UUID vesselId,
                                                      UUID tripId);

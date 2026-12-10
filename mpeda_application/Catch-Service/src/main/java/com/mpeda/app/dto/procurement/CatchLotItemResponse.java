@@ -44,6 +44,15 @@ public class CatchLotItemResponse {
     @Schema(description = "Enriched seller details from identity service")
     private Map<String, Object> seller;
 
+    @Schema(description = "Optional captain UUID")
+    private UUID captainId;
+
+    @Schema(description = "Enriched captain details from identity service")
+    private Map<String, Object> captain;
+
+    @Schema(description = "UUID of the stakeholder who approved/confirmed this procurement")
+    private UUID approvedBy;
+
     @Schema(description = "Weight estimated by captain (KG)", example = "250.000")
     private BigDecimal estimatedWeightByCaptain;
 

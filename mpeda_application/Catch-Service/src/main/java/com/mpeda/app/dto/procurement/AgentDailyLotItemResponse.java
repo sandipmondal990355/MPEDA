@@ -56,6 +56,12 @@ public class AgentDailyLotItemResponse {
     @Schema(description = "Enriched seller details from identity service")
     private Map<String, Object> seller;
 
+    @Schema(description = "Optional captain UUID")
+    private UUID captainId;
+
+    @Schema(description = "UUID of the stakeholder who approved/confirmed this procurement")
+    private UUID approvedBy;
+
     @Schema(description = "Weight estimated by captain (KG)", example = "1000.000")
     private BigDecimal estimatedWeightByCaptain;
 

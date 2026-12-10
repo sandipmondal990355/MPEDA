@@ -46,6 +46,7 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
                    or (:status is not null and :status <> 'PENDING_APPROVAL' and p.status = :status)
               )
               and (:sellerId is null or p.sellerId = :sellerId)
+              and (:captainId is null or p.captainId = :captainId)
               and (:buyerId is null or p.buyerId = :buyerId)
               and (:vesselId is null or p.vesselId = :vesselId)
               and (:tripId is null or p.tripId = :tripId)
@@ -53,6 +54,7 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
             """)
     List<Procurement> findAllPendingApproval(@Param("status") String status,
                                              @Param("sellerId") UUID sellerId,
+                                             @Param("captainId") UUID captainId,
                                              @Param("buyerId") UUID buyerId,
                                              @Param("vesselId") UUID vesselId,
                                              @Param("tripId") UUID tripId);
