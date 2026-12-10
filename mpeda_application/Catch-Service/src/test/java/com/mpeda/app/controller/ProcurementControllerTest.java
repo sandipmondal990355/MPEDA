@@ -376,6 +376,60 @@ class ProcurementControllerTest {
     }
 
     @Test
+    void cancelProcurements_acceptsQueryParamsWithMandatoryReasonAndReturnsCancelledList() throws Exception {
+        UUID procurementId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
+        UUID canceledBy = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.of(2026, 12, 10, 7, 30, 0, 0, ZoneOffset.UTC);
+
+        CancelProcurementResponse response = CancelProcurementResponse.builder()
+                .procurementId(procurementId)
+                .status("CANCELLED")
+                .cancelledReason("Buyer cancelled order")
+                .reasons(List.of("Moisture / ice loss"))
+                .cancelledAt(now)
+                .catchId(catchId)
+                .vesselId(vesselId)
+                .tripId(tripId)
+                .captainId(captainId)
+                .canceledBy(canceledBy)
+                .estimatedWeightByCaptain(new BigDecimal("1000.000"))
+                .actualWeight(new BigDecimal("0.000"))
+                .variance(new BigDecimal("0.000"))
+                .availableQuantity(new BigDecimal("1000.000"))
+                .build();
+
+        when(procurementService.cancelProcurements(List.of(procurementId), "Buyer cancelled order"))
+                .thenReturn(List.of(response));
+
+        mockMvc.perform(post("/api/v1/procurements/cancellations")
+                        .param("procurementIds", procurementId.toString())
+                        .param("cancelledReason", "Buyer cancelled order"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].procurementId").value(procurementId.toString()))
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"))
+                .andExpect(jsonPath("$[0].cancelledReason").value("Buyer cancelled order"))
+                .andExpect(jsonPath("$[0].captainId").value(captainId.toString()))
+                .andExpect(jsonPath("$[0].canceledBy").value(canceledBy.toString()));
+
+        verify(procurementService).cancelProcurements(List.of(procurementId), "Buyer cancelled order");
+
+        // Missing or blank cancelledReason -> 400 Bad Request
+        mockMvc.perform(post("/api/v1/procurements/cancellations")
+                        .param("procurementIds", procurementId.toString()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/procurements/cancellations")
+                        .param("procurementIds", procurementId.toString())
+                        .param("cancelledReason", "   "))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void getCancellations_returnsArchivedRecords() throws Exception {
         UUID procurementId = UUID.randomUUID();
         UUID vesselId = UUID.randomUUID();
@@ -385,7 +439,7 @@ class ProcurementControllerTest {
                 .vesselId(vesselId)
                 .actualWeight(new BigDecimal("300.000"))
                 .status("CANCELLED")
-                .cancelledReason("30-minute reservation lock expired")
+                .cancelledReason("Cancelled due to 30 minutes lock")
                 .reasons(List.of("Moisture / ice loss"))
                 .cancelledAt(OffsetDateTime.of(2026, 12, 8, 11, 30, 0, 0, ZoneOffset.UTC))
                 .build();
@@ -399,7 +453,7 @@ class ProcurementControllerTest {
                 .andExpect(jsonPath("$[0].vesselId").value(vesselId.toString()))
                 .andExpect(jsonPath("$[0].actualWeight").value(300.0))
                 .andExpect(jsonPath("$[0].status").value("CANCELLED"))
-                .andExpect(jsonPath("$[0].cancelledReason").value("30-minute reservation lock expired"))
+                .andExpect(jsonPath("$[0].cancelledReason").value("Cancelled due to 30 minutes lock"))
                 .andExpect(jsonPath("$[0].reasons[0]").value("Moisture / ice loss"));
     }
 

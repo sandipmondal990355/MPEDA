@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
 public class ProcurementServiceImpl implements ProcurementService {
 
     public static final long LOCK_DURATION_MINUTES = 30L;
-    public static final String EXPIRED_LOCK_REASON = "30-minute reservation lock expired";
+    public static final String EXPIRED_LOCK_REASON = "Cancelled due to 30 minutes lock";
 
     private final ProcurementRepository procurementRepository;
     private final ProcurementCancellationRepository procurementCancellationRepository;
@@ -244,11 +244,10 @@ public class ProcurementServiceImpl implements ProcurementService {
             }
         }
 
-        String jwtRole = SecurityUtils.getCurrentJwtRole().orElse(null);
         UUID approvedBy = SecurityUtils.getCurrentUserId().orElse(null);
         List<Procurement> toSave = new ArrayList<>(ids.size());
         for (UUID id : ids) {
-            toSave.add(applyConfirmation(byId.get(id), jwtRole, approvedBy, now));
+            toSave.add(applyConfirmation(byId.get(id), approvedBy, now));
         }
         List<Procurement> saved = procurementRepository.saveAll(toSave);
         return enrichSpeciesNames(saved.stream()
@@ -256,8 +255,9 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .toList());
     }
 
-    private Procurement applyConfirmation(Procurement entity, String jwtRole, UUID approvedBy, OffsetDateTime now) {
-        String confirmedStatus = ProcurementStatus.toConfirmedFromReserved(entity.getStatus(), jwtRole);
+    private Procurement applyConfirmation(Procurement entity, UUID approvedBy, OffsetDateTime now) {
+        String confirmedStatus = ProcurementStatus.confirmedStatusForParticipants(
+                entity.getSellerId(), entity.getCaptainId());
         entity.setStatus(confirmedStatus);
         entity.setLockedAt(null);
         entity.setLockedUntil(null);
@@ -318,9 +318,8 @@ public class ProcurementServiceImpl implements ProcurementService {
         List<Procurement> toSave = new ArrayList<>(ids.size());
         for (UUID id : ids) {
             Procurement entity = byId.get(id);
-            Map<String, Object> sellerInfo = lookupUsers.get(entity.getSellerId());
-            String sellerRole = sellerInfo != null && sellerInfo.get("role") instanceof String r ? r : null;
-            entity.setStatus(ProcurementStatus.pendingApprovalStatusForRole(sellerRole));
+            entity.setStatus(ProcurementStatus.pendingApprovalStatusForParticipants(
+                    entity.getSellerId(), entity.getCaptainId()));
             entity.setLockedAt(null);
             entity.setLockedUntil(null);
             toSave.add(entity);
@@ -851,6 +850,78 @@ public class ProcurementServiceImpl implements ProcurementService {
         UUID canceledBy = SecurityUtils.getCurrentUserId().orElse(null);
         archiveAndDeleteCancelledProcurements(List.of(entity), reason, cancellationReasons, canceledBy, now);
 
+        return buildCancelProcurementResponse(entity, reason, cancellationReasons, canceledBy, now);
+    }
+
+    @Override
+    @Transactional
+    public List<CancelProcurementResponse> cancelProcurements(List<UUID> procurementIds, String cancelledReason) {
+        if (procurementIds == null || procurementIds.isEmpty()) {
+            throw new BadRequestException("At least one procurementId is required");
+        }
+        if (cancelledReason == null || cancelledReason.isBlank()) {
+            throw new BadRequestException("cancelledReason is required");
+        }
+        String reason = cancelledReason.trim();
+        if (reason.length() > 1000) {
+            throw new BadRequestException("cancelledReason must not exceed 1000 characters");
+        }
+
+        Set<UUID> ids = new LinkedHashSet<>();
+        for (UUID id : procurementIds) {
+            if (id == null) {
+                throw new BadRequestException("procurementIds must not contain null values");
+            }
+            ids.add(id);
+        }
+
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Map<UUID, Procurement> byId = new LinkedHashMap<>();
+        for (Procurement p : procurementRepository.findAllById(ids)) {
+            byId.put(p.getId(), p);
+        }
+
+        List<Procurement> entities = new ArrayList<>(ids.size());
+        Set<UUID> catchIds = new TreeSet<>();
+        for (UUID id : ids) {
+            Procurement entity = byId.get(id);
+            if (entity == null) {
+                if (procurementCancellationRepository.existsByProcurementId(id)) {
+                    throw new ConflictException("Procurement " + id + " is already cancelled");
+                }
+                throw ResourceNotFoundException.of("Procurement", id);
+            }
+            if (ProcurementStatus.isConfirmedStatus(entity.getStatus())) {
+                throw new ConflictException("Cannot cancel procurement " + id
+                        + " because it is already " + entity.getStatus());
+            }
+            if (entity.getCatchId() != null) {
+                catchIds.add(entity.getCatchId());
+            }
+            entities.add(entity);
+        }
+
+        // Acquire catch locks in deterministic order before archiving and rolling back
+        for (UUID catchId : catchIds) {
+            catchRepository.findByIdForUpdate(catchId);
+        }
+
+        UUID canceledBy = SecurityUtils.getCurrentUserId().orElse(null);
+        archiveAndDeleteCancelledProcurements(entities, reason, null, canceledBy, now);
+
+        List<CancelProcurementResponse> responses = new ArrayList<>(entities.size());
+        for (Procurement entity : entities) {
+            List<String> cancellationReasons = resolveCancellationReasons(entity, null);
+            responses.add(buildCancelProcurementResponse(entity, reason, cancellationReasons, canceledBy, now));
+        }
+        return responses;
+    }
+
+    private CancelProcurementResponse buildCancelProcurementResponse(Procurement entity,
+                                                                     String reason,
+                                                                     List<String> cancellationReasons,
+                                                                     UUID canceledBy,
+                                                                     OffsetDateTime now) {
         RollbackSnapshot rolledBack = resolveRollbackSnapshot(entity);
         return CancelProcurementResponse.builder()
                 .procurementId(entity.getId())

@@ -10,6 +10,7 @@ import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
 import com.mpeda.app.enums.ProcurementStatus;
+import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.security.SecurityRoles;
 import com.mpeda.app.sevice.ProcurementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -109,9 +110,9 @@ public class ProcurementController {
     @Operation(
             summary = "Confirm one or more reserved/pending-approval procurements and remove locks [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Confirms one or more active reserved or pending-approval procurements (`*_RESERVED`, `RESERVED`, `*_PENDING_APPROVAL`, `PENDING_APPROVAL`) passed via the `procurementIds` query parameter (1 to 50),
-                    updates each status to `<ROLE>_CONFIRMED` (e.g., `AGENT_CONFIRMED`) using the JWT `role` claim (or converting `<ROLE>_RESERVED` / `<ROLE>_PENDING_APPROVAL` -> `<ROLE>_CONFIRMED`),
-                    records `approvedBy` from the authenticated JWT token (`id` claim), and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
+                    Confirms one or more active reserved or pending-approval procurements (`*_RESERVED`, `RESERVED`, `*_PENDING_APPROVAL`, `PENDING_APPROVAL`) passed via the `procurementIds` query parameter (1 to 50).
+                    Maintains `VESSEL_OPERATOR_CONFIRMED` when both `sellerId` and `captainId` are present on the procurement record (regardless of whether confirmed by captain, vessel owner, or vessel operator),
+                    or `AGENT_CONFIRMED` when `captainId` is not present. Records `approvedBy` from the authenticated JWT token (`id` claim), and removes the 30-minute lock (`locked = false`, `lockedAt = null`, `lockedUntil = null`).
                     """
     )
     @ApiResponses(value = {
@@ -139,10 +140,9 @@ public class ProcurementController {
     @Operation(
             summary = "Submit procurements for seller/captain pending approval & send email [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Transitions one or more procurements (1 to 50 `procurementIds`) to `<SELLER_ROLE>_PENDING_APPROVAL`
-                    (e.g., `VESSEL_OPERATOR_PENDING_APPROVAL`, `VESSEL_OWNER_PENDING_APPROVAL`, `AGENT_PENDING_APPROVAL`)
-                    resolved from each record's `sellerId` role in `Identity-Service`, clears any reservation lock,
-                    and sends an email notification with the enriched lot details (`/api/v1/procurements/lot/{lotId}` payload)
+                    Transitions one or more procurements (1 to 50 `procurementIds`) to `VESSEL_OPERATOR_PENDING_APPROVAL`
+                    when both `sellerId` and `captainId` are present on the procurement record, or `AGENT_PENDING_APPROVAL` when `captainId` is not present,
+                    clears any reservation lock, and sends an email notification with the enriched lot details (`/api/v1/procurements/lot/{lotId}` payload)
                     to the `sellerId` email address and—if `captainId` is present on that procurement record in the `procurement` table—to the captain's email address as well.
                     """
     )
@@ -171,8 +171,8 @@ public class ProcurementController {
     @Operation(
             summary = "Get all procurements pending approval [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
-                    Retrieves all procurement records in `PENDING_APPROVAL` or any role-prefixed `*_PENDING_APPROVAL` status
-                    (such as `VESSEL_OWNER_PENDING_APPROVAL`, `VESSEL_OPERATOR_PENDING_APPROVAL`, or `AGENT_PENDING_APPROVAL`),
+                    Retrieves all procurement records in `PENDING_APPROVAL` or any `*_PENDING_APPROVAL` status
+                    (such as `VESSEL_OPERATOR_PENDING_APPROVAL` or `AGENT_PENDING_APPROVAL`),
                     with optional filters for exact `status`, `sellerId`, `captainId`, `buyerId`, `vesselId`, and `tripId`.
                     """
     )
@@ -185,9 +185,9 @@ public class ProcurementController {
     @GetMapping("/pending-approval")
     public ResponseEntity<List<ProcurementResponse>> getAllPendingApprovals(
             @Parameter(
-                    description = "Optional filter by pending approval status (e.g., PENDING_APPROVAL, VESSEL_OWNER_PENDING_APPROVAL, AGENT_PENDING_APPROVAL)",
+                    description = "Optional filter by pending approval status (e.g., VESSEL_OPERATOR_PENDING_APPROVAL, AGENT_PENDING_APPROVAL)",
                     schema = @Schema(implementation = ProcurementStatus.class),
-                    example = "VESSEL_OWNER_PENDING_APPROVAL"
+                    example = "VESSEL_OPERATOR_PENDING_APPROVAL"
             )
             @RequestParam(value = "status", required = false) String status,
             @Parameter(description = "Optional filter by seller UUID")
@@ -315,6 +315,48 @@ public class ProcurementController {
             @PathVariable("procurementId") UUID procurementId,
             @Valid @RequestBody CancelProcurementRequest request) {
         return ResponseEntity.ok(procurementService.cancelProcurement(procurementId, request));
+    }
+
+    @Operation(
+            summary = "Cancel one or more procurements with mandatory cancellation reason [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Cancels one or more non-confirmed procurements (1 to 50 `procurementIds`) with a mandatory `cancelledReason` text field stored in `procurement_cancellations.cancelled_reason`.
+                    Records `canceledBy` from the authenticated JWT token (`id` claim), removes the rows from `procurement`, and returns the rolled-back weights (`actualWeight`, `variance`, `availableQuantity`).
+                    Expired 30-minute reservation locks are automatically archived with `cancelledReason = "Cancelled due to 30 minutes lock"`.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Procurements cancelled and archived successfully"),
+            @ApiResponse(responseCode = "400", description = "Validation failed - procurementIds and cancelledReason are required"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "One or more procurementId values not found"),
+            @ApiResponse(responseCode = "409", description = "Conflict - One or more procurements are already confirmed or already cancelled")
+    })
+    @PostMapping("/cancellations")
+    public ResponseEntity<List<CancelProcurementResponse>> cancelProcurements(
+            @Parameter(
+                    description = "One or more procurement UUIDs to cancel",
+                    required = true,
+                    example = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+            )
+            @RequestParam("procurementIds")
+            @NotEmpty(message = "At least one procurementId is required")
+            @Size(min = 1, max = 50)
+            List<@NotNull(message = "procurementId must not be null") UUID> procurementIds,
+            @Parameter(
+                    description = "Mandatory reason for cancellation (stored in procurement_cancellations.cancelled_reason)",
+                    required = true,
+                    example = "Buyer cancelled reservation"
+            )
+            @RequestParam("cancelledReason")
+            @NotBlank(message = "cancelledReason is required")
+            @Size(max = 1000, message = "cancelledReason must not exceed 1000 characters")
+            String cancelledReason) {
+        if (cancelledReason == null || cancelledReason.isBlank()) {
+            throw new BadRequestException("cancelledReason is required");
+        }
+        return ResponseEntity.ok(procurementService.cancelProcurements(procurementIds, cancelledReason));
     }
 
     @Operation(

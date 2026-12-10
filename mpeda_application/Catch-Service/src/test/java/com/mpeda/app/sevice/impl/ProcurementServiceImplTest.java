@@ -240,22 +240,25 @@ class ProcurementServiceImplTest {
     @Test
     void confirmProcurements_confirmsMultipleReservedRecordsAndRemovesLocks() {
         UUID approverId = UUID.randomUUID();
-        setJwtRoleAndUserId("AGENT", approverId);
+        setJwtRoleAndUserId("CAPTAIN", approverId);
 
         UUID id1 = UUID.randomUUID();
         UUID id2 = UUID.randomUUID();
         UUID speciesId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
 
+        // No captainId -> AGENT_CONFIRMED regardless of JWT role
         Procurement p1 = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
                 "1000.000", "400.000", "-600.000", "600.000", "AGENT_RESERVED", now.plusMinutes(20));
         p1.setId(id1);
         p1.setLockedAt(now.minusMinutes(10));
 
+        // Both sellerId and captainId present -> VESSEL_OPERATOR_CONFIRMED regardless of JWT role (CAPTAIN / VESSEL_OWNER / VESSEL_OPERATOR)
         Procurement p2 = procurement(UUID.randomUUID(), UUID.randomUUID(), speciesId,
-                "1000.000", "300.000", "-700.000", "300.000", "AGENT_RESERVED", now.plusMinutes(25));
+                "1000.000", "300.000", "-700.000", "300.000", "VESSEL_OPERATOR_PENDING_APPROVAL", null);
         p2.setId(id2);
-        p2.setLockedAt(now.minusMinutes(5));
+        p2.setCaptainId(captainId);
 
         when(procurementRepository.findAllById(Set.of(id1, id2))).thenReturn(List.of(p1, p2));
         when(procurementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -265,8 +268,9 @@ class ProcurementServiceImplTest {
         List<ProcurementResponse> responses = service.confirmProcurements(List.of(id1, id2, id1));
 
         assertThat(responses).hasSize(2);
+        assertThat(responses.get(0).getStatus()).isEqualTo("AGENT_CONFIRMED");
+        assertThat(responses.get(1).getStatus()).isEqualTo("VESSEL_OPERATOR_CONFIRMED");
         assertThat(responses).allSatisfy(resp -> {
-            assertThat(resp.getStatus()).isEqualTo("AGENT_CONFIRMED");
             assertThat(resp.isLocked()).isFalse();
             assertThat(resp.getLockedAt()).isNull();
             assertThat(resp.getLockedUntil()).isNull();
@@ -676,6 +680,53 @@ class ProcurementServiceImplTest {
     }
 
     @Test
+    void cancelProcurements_batchCancelsWithTokenCanceledByAndMandatoryReason() {
+        UUID cancellerId = UUID.randomUUID();
+        UUID captainId = UUID.randomUUID();
+        setJwtRoleAndUserId("AGENT", cancellerId);
+
+        UUID vesselId = UUID.randomUUID();
+        UUID tripId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        UUID catchId = UUID.randomUUID();
+        UUID id1 = UUID.randomUUID();
+        OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
+
+        Procurement reserved = procurement(vesselId, tripId, speciesId, "1000.000", "250.000", "-750.000",
+                "750.000", "AGENT_RESERVED", now.plusMinutes(20));
+        reserved.setId(id1);
+        reserved.setCatchId(catchId);
+        reserved.setCaptainId(captainId);
+        reserved.setReasons(List.of("Moisture / ice loss"));
+
+        when(procurementRepository.findAllById(Set.of(id1))).thenReturn(List.of(reserved));
+        when(procurementCancellationRepository.existsByProcurementId(id1)).thenReturn(false);
+        when(catchRepository.findByIdForUpdate(catchId)).thenReturn(Optional.empty());
+        when(procurementRepository.findConfirmedByCatchIdOrderByConfirmedAtDesc(catchId)).thenReturn(List.of());
+        when(procurementRepository.sumConfirmedWeightByCatchId(catchId)).thenReturn(BigDecimal.ZERO);
+
+        List<CancelProcurementResponse> result = service.cancelProcurements(List.of(id1), "  Customer withdrew offer  ");
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getProcurementId()).isEqualTo(id1);
+        assertThat(result.get(0).getStatus()).isEqualTo("CANCELLED");
+        assertThat(result.get(0).getCancelledReason()).isEqualTo("Customer withdrew offer");
+        assertThat(result.get(0).getCaptainId()).isEqualTo(captainId);
+        assertThat(result.get(0).getCanceledBy()).isEqualTo(cancellerId);
+        assertThat(result.get(0).getAvailableQuantity()).isEqualByComparingTo("1000.000");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ProcurementCancellation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(procurementCancellationRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getCanceledBy()).isEqualTo(cancellerId);
+        assertThat(captor.getValue().get(0).getCancelledReason()).isEqualTo("Customer withdrew offer");
+
+        assertThatThrownBy(() -> service.cancelProcurements(List.of(id1), "   "))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("cancelledReason");
+    }
+
+    @Test
     void releaseExpiredLocks_archivesExpiredReservationsAndDeletesFromProcurement() {
         OffsetDateTime now = OffsetDateTime.ofInstant(FIXED_NOW, ZoneOffset.UTC);
         Procurement expired = procurement(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
@@ -688,7 +739,11 @@ class ProcurementServiceImplTest {
         int count = service.releaseExpiredLocks();
 
         assertThat(count).isEqualTo(1);
-        verify(procurementCancellationRepository).saveAll(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ProcurementCancellation>> captor = ArgumentCaptor.forClass(List.class);
+        verify(procurementCancellationRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().get(0).getCancelledReason()).isEqualTo("Cancelled due to 30 minutes lock");
+        assertThat(captor.getValue().get(0).getCanceledBy()).isNull();
         verify(procurementRepository).deleteAllInBatch(List.of(expired));
         verify(procurementRepository).flush();
     }
@@ -968,7 +1023,7 @@ class ProcurementServiceImplTest {
         when(lookupService.findUsersByIds(any())).thenReturn(Map.of(
                 sellerId1, Map.of("id", sellerId1, "role", "VESSEL_OWNER", "email", "owner@mpeda.in", "fullName", "Owner One"),
                 captainId, Map.of("id", captainId, "role", "CAPTAIN", "email", "captain@mpeda.in", "fullName", "Captain One"),
-                sellerId2, Map.of("id", sellerId2, "role", "AGENT", "email", "agent@mpeda.in", "fullName", "Agent Two"),
+                sellerId2, Map.of("id", sellerId2, "role", "VESSEL_OWNER", "email", "agent@mpeda.in", "fullName", "Seller Two"),
                 buyerId, Map.of("id", buyerId, "role", "EXPORTER", "email", "buyer@mpeda.in", "fullName", "Buyer One")
         ));
         when(lookupService.findVesselById(vesselId)).thenReturn(Map.of("vesselId", vesselId, "name", "FV Sagar Jyoti"));
@@ -984,7 +1039,7 @@ class ProcurementServiceImplTest {
         List<ProcurementResponse> result = approvalService.sendForPendingApproval(List.of(p1Id, p2Id));
 
         assertThat(result).hasSize(2);
-        assertThat(result.get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
+        assertThat(result.get(0).getStatus()).isEqualTo("VESSEL_OPERATOR_PENDING_APPROVAL");
         assertThat(result.get(0).getCaptainId()).isEqualTo(captainId);
         assertThat(result.get(0).isLocked()).isFalse();
         assertThat(result.get(0).getLockedAt()).isNull();
@@ -1001,7 +1056,7 @@ class ProcurementServiceImplTest {
         assertThat(lotCaptor.getValue().getCaptainId()).isEqualTo(captainId);
         assertThat(lotCaptor.getValue().getCaptain()).containsEntry("fullName", "Captain One");
         assertThat(lotCaptor.getValue().getProcurements()).hasSize(1);
-        assertThat(lotCaptor.getValue().getProcurements().get(0).getStatus()).isEqualTo("VESSEL_OWNER_PENDING_APPROVAL");
+        assertThat(lotCaptor.getValue().getProcurements().get(0).getStatus()).isEqualTo("VESSEL_OPERATOR_PENDING_APPROVAL");
 
         verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("captain@mpeda.in"), any(LotDetailsResponse.class));
         verify(emailService).sendPendingApprovalNotification(org.mockito.ArgumentMatchers.eq("agent@mpeda.in"), any(LotDetailsResponse.class));

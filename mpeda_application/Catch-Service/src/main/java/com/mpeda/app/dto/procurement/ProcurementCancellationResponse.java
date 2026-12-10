@@ -73,7 +73,7 @@ public class ProcurementCancellationResponse {
     @Schema(description = "Cancellation status", example = "CANCELLED")
     private String status;
 
-    @Schema(description = "Reason for cancellation or lock expiry", example = "30-minute reservation lock expired")
+    @Schema(description = "Reason for cancellation or lock expiry", example = "Cancelled due to 30 minutes lock")
     private String cancelledReason;
 
     @Schema(description = "Timestamp when the reservation lock started")

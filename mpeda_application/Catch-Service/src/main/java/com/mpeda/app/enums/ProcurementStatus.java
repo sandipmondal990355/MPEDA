@@ -3,6 +3,7 @@ package com.mpeda.app.enums;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.util.Locale;
+import java.util.UUID;
 
 @Schema(
         description = "Lifecycle status of a catch procurement/variance record: role-specific *_RESERVED (e.g., AGENT_RESERVED) or RESERVED (locked for 30 minutes), role-specific *_PENDING_APPROVAL (e.g., VESSEL_OWNER_PENDING_APPROVAL, AGENT_PENDING_APPROVAL) or PENDING_APPROVAL, role-specific *_CONFIRMED (e.g., AGENT_CONFIRMED) or CONFIRMED (finalized, lock removed), CANCELLED (stored in procurement_cancellations).",
@@ -130,6 +131,29 @@ public enum ProcurementStatus {
         }
         normalized = stripKnownSuffix(normalized);
         return normalized.isBlank() ? CONFIRMED.name() : normalized + CONFIRMED_SUFFIX;
+    }
+
+    /**
+     * Resolves the pending-approval status solely from participant presence:
+     * {@code VESSEL_OPERATOR_PENDING_APPROVAL} when both {@code sellerId} and {@code captainId}
+     * are present, otherwise {@code AGENT_PENDING_APPROVAL}.
+     */
+    public static String pendingApprovalStatusForParticipants(UUID sellerId, UUID captainId) {
+        return (sellerId != null && captainId != null)
+                ? VESSEL_OPERATOR_PENDING_APPROVAL.name()
+                : AGENT_PENDING_APPROVAL.name();
+    }
+
+    /**
+     * Resolves the confirmed status solely from participant presence:
+     * {@code VESSEL_OPERATOR_CONFIRMED} when both {@code sellerId} and {@code captainId}
+     * are present (regardless of whether confirmed by captain, vessel owner, or vessel operator),
+     * otherwise {@code AGENT_CONFIRMED}.
+     */
+    public static String confirmedStatusForParticipants(UUID sellerId, UUID captainId) {
+        return (sellerId != null && captainId != null)
+                ? VESSEL_OPERATOR_CONFIRMED.name()
+                : AGENT_CONFIRMED.name();
     }
 
     /**

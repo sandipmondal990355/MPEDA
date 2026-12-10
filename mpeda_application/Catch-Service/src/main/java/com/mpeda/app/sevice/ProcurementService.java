@@ -46,6 +46,8 @@ public interface ProcurementService {
 
     CancelProcurementResponse cancelProcurement(UUID procurementId, CancelProcurementRequest request);
 
+    List<CancelProcurementResponse> cancelProcurements(List<UUID> procurementIds, String cancelledReason);
+
     List<ProcurementCancellationResponse> getCancellations(UUID procurementId);
 
     VesselTripProcurementsResponse generateLotsForVesselAndTrip(UUID vesselId, UUID tripId, UUID buyerId, UUID sellerId, List<UUID> speciesIds);

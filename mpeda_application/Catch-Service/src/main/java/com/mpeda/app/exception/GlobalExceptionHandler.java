@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.Instant;
@@ -52,6 +53,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> invalidParams(ConstraintViolationException ex, HttpServletRequest req) {
         List<ErrorResponse.FieldViolation> v = ex.getConstraintViolations().stream()
                 .map(c -> new ErrorResponse.FieldViolation(c.getPropertyPath().toString(), c.getMessage())).toList();
+        return build(HttpStatus.BAD_REQUEST, "Validation failed", req, v);
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse> invalidMethodParams(HandlerMethodValidationException ex, HttpServletRequest req) {
+        List<ErrorResponse.FieldViolation> v = ex.getParameterValidationResults().stream()
+                .flatMap(r -> r.getResolvableErrors().stream()
+                        .map(e -> new ErrorResponse.FieldViolation(
+                                r.getMethodParameter().getParameterName(),
+                                e.getDefaultMessage())))
+                .toList();
         return build(HttpStatus.BAD_REQUEST, "Validation failed", req, v);
     }
 
