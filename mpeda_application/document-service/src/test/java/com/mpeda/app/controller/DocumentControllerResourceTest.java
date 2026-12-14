@@ -154,6 +154,29 @@ class DocumentControllerResourceTest {
         verifyNoMoreInteractions(documentService);
     }
 
+    @Test
+    void getDocumentsByResource_agentBypassesOwnershipFilter() {
+        authenticate("AGENT-001", "ROLE_AGENT");
+        when(documentService.getDocumentsByResourceForAdmin(ResourceType.VESSEL_SERVICE, VESSEL_ID))
+                .thenReturn(List.of());
+
+        documentController.getDocumentsByResource(ResourceType.VESSEL_SERVICE, VESSEL_ID);
+
+        verify(documentService).getDocumentsByResourceForAdmin(ResourceType.VESSEL_SERVICE, VESSEL_ID);
+        verifyNoMoreInteractions(documentService);
+    }
+
+    @Test
+    void getDocumentsByResourceId_agentFetchesAllActiveDocumentsForResourceId() {
+        authenticate("AGENT-001", "ROLE_AGENT");
+        when(documentService.getDocumentsByResourceIdForAdmin(VESSEL_ID)).thenReturn(List.of());
+
+        documentController.getDocumentsByResourceId(VESSEL_ID);
+
+        verify(documentService).getDocumentsByResourceIdForAdmin(VESSEL_ID);
+        verifyNoMoreInteractions(documentService);
+    }
+
     private void authenticate(String userId, String role) {
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 userId, null, List.of(new SimpleGrantedAuthority(role)));

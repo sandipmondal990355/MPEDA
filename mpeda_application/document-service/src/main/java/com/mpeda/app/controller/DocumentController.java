@@ -159,7 +159,7 @@ public class DocumentController {
         }
 
         @GetMapping("/resource/{resourceType}/{resourceId}")
-        @Operation(summary = "Get all documents for a specific resource [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER` receive all active documents for the resource; `CAPTAIN` receives their own uploads plus all active `VESSEL_SERVICE` documents and `OWNER_SIGNATURE` documents for the resource; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource by `resourceType` and `resourceId`.")
+        @Operation(summary = "Get all documents for a specific resource [🔒 ANY_STAKEHOLDER]", description = "**Required Roles:** Any authenticated stakeholder (`SUPER_ADMIN`, `ADMIN`, `MPEDA_OFFICER`, `AGENT` receive all active documents for the resource; `CAPTAIN` receives their own uploads plus all active `VESSEL_SERVICE` documents and `OWNER_SIGNATURE` documents for the resource; other stakeholders are owner-scoped to their own uploads)\n\nFetches active documents linked to a resource by `resourceType` and `resourceId`.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
                         @ApiResponse(responseCode = "400", description = "Bad Request: Invalid resourceType enum value or empty resourceId"),
@@ -171,7 +171,7 @@ public class DocumentController {
                         @Parameter(description = "* [REQUIRED] Resource ID (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
 
                 List<DocumentResponseDto> response;
-                if (isAdminOrOfficer()) {
+                if (isAdminOrOfficer() || hasAnyRole("AGENT")) {
                         response = documentService.getDocumentsByResourceForAdmin(resourceType, resourceId);
                 } else {
                         response = documentService.getDocumentsByResource(resourceType, resourceId,
@@ -355,13 +355,13 @@ public class DocumentController {
         }
 
         @GetMapping("/resource/{resourceId}")
-        @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'CAPTAIN')")
-        @Operation(summary = "Get all documents for a resourceId across any resource type [🔒 SUPER_ADMIN, ADMIN, CAPTAIN]", description = "**Required Roles:** SUPER_ADMIN, ADMIN, or CAPTAIN\n\nRetrieves active documents whose `resourceId` matches, across all resource types and users. **Role Behavior:** `SUPER_ADMIN` and `ADMIN` receive all active documents for the `resourceId`; `CAPTAIN` receives only `OWNER_SIGNATURE` active documents for the `resourceId`.")
+        @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'CAPTAIN', 'AGENT')")
+        @Operation(summary = "Get all documents for a resourceId across any resource type [🔒 SUPER_ADMIN, ADMIN, CAPTAIN, AGENT]", description = "**Required Roles:** SUPER_ADMIN, ADMIN, CAPTAIN, or AGENT\n\nRetrieves active documents whose `resourceId` matches, across all resource types and users. **Role Behavior:** `SUPER_ADMIN`, `ADMIN`, and `AGENT` receive all active documents for the `resourceId`; `CAPTAIN` receives only `OWNER_SIGNATURE` active documents for the `resourceId`.")
         @ApiResponses({
                         @ApiResponse(responseCode = "200", description = "Documents fetched successfully (wrapped in ApiResponse<List<DocumentResponseDto>>)"),
                         @ApiResponse(responseCode = "400", description = "Invalid or empty resourceId"),
                         @ApiResponse(responseCode = "401", description = "Unauthorized: Missing or invalid JWT token"),
-                        @ApiResponse(responseCode = "403", description = "Access denied: Requires SUPER_ADMIN, ADMIN, or CAPTAIN role")
+                        @ApiResponse(responseCode = "403", description = "Access denied: Requires SUPER_ADMIN, ADMIN, CAPTAIN, or AGENT role")
         })
         public ResponseEntity<com.mpeda.app.dto.response.ApiResponse<List<DocumentResponseDto>>> getDocumentsByResourceId(
                         @Parameter(description = "* [REQUIRED] Resource ID (e.g. Vessel ID, User ID)", required = true, example = "VES_1001") @PathVariable("resourceId") String resourceId) {
