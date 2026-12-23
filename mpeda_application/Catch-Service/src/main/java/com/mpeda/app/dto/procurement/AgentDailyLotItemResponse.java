@@ -83,6 +83,9 @@ public class AgentDailyLotItemResponse {
     @Schema(description = "Procurement status (never CANCELLED)", example = "AGENT_RESERVED")
     private String status;
 
+    @Schema(description = "Latest transportation status from logistics table (ASSIGNED, RECEIVED, CANCELED, or NOT_ASSIGNED)", example = "ASSIGNED")
+    private String transportationStatus;
+
     @Schema(description = "True when actively locked under *_RESERVED hold")
     private boolean locked;
 

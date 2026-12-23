@@ -347,6 +347,39 @@ public class ProcurementLookupService {
         }
     }
 
+    /**
+     * Checks whether the given exporter UUID and agent UUID have an active (non-deleted) mapping
+     * in {@code Identity-Service.exporter_agents}.
+     */
+    public boolean isExporterLinkedToAgent(UUID exporterId, UUID agentId) {
+        if (exporterId == null || agentId == null || identityJdbc == null) {
+            return false;
+        }
+        String sql = """
+                SELECT COUNT(*)
+                FROM exporter_agents ea
+                JOIN users e ON e.user_id = ea.exporter_user_id
+                JOIN users a ON a.user_id = ea.agent_user_id
+                WHERE e.id = :exporterId
+                  AND a.id = :agentId
+                  AND COALESCE(ea.is_deleted, FALSE) = FALSE
+                """;
+        try {
+            Integer count = identityJdbc.queryForObject(
+                    sql,
+                    new MapSqlParameterSource()
+                            .addValue("exporterId", exporterId)
+                            .addValue("agentId", agentId),
+                    Integer.class
+            );
+            return count != null && count > 0;
+        } catch (Exception ex) {
+            log.warn("Failed to verify exporter-agent link ({}, {}) in Identity-Service DB: {}",
+                    exporterId, agentId, ex.getMessage());
+            return false;
+        }
+    }
+
     private static String buildFullName(String first, String middle, String last) {
         StringBuilder sb = new StringBuilder();
         for (String part : List.of(

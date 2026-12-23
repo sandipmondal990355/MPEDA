@@ -15,6 +15,7 @@ import com.mpeda.app.enums.TokenStatus;
 import com.mpeda.app.enums.UserStatus;
 import com.mpeda.app.mapper.UserMapper;
 import com.mpeda.app.repository.DeletedUserRepository;
+import com.mpeda.app.repository.ExporterAgentRepository;
 import com.mpeda.app.repository.LanguageRepository;
 import com.mpeda.app.repository.RoleRepository;
 import com.mpeda.app.repository.SessionVerificationTokenRepository;
@@ -57,6 +58,7 @@ class UserServiceImplAgentTest {
     @Mock private MobileOtpService mobileOtpService;
     @Mock private EmailService emailService;
     @Mock private VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
+    @Mock private ExporterAgentRepository exporterAgentRepository;
     @Mock private DeletedUserRepository deletedUserRepository;
     @Mock private HarbourLookupService harbourLookupService;
 

@@ -12,6 +12,7 @@ import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
 import com.mpeda.app.dto.procurement.VesselTripProcurementsResponse;
 import com.mpeda.app.entity.CatchRecord;
+import com.mpeda.app.entity.Logistics;
 import com.mpeda.app.entity.Procurement;
 import com.mpeda.app.entity.ProcurementCancellation;
 import com.mpeda.app.enums.CatchStatus;
@@ -21,6 +22,7 @@ import com.mpeda.app.exception.ConflictException;
 import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.mapper.ProcurementMapper;
 import com.mpeda.app.repository.CatchRecordRepository;
+import com.mpeda.app.repository.LogisticsRepository;
 import com.mpeda.app.repository.ProcurementCancellationRepository;
 import com.mpeda.app.repository.ProcurementRepository;
 import com.mpeda.app.security.SecurityUtils;
@@ -57,6 +59,7 @@ public class ProcurementServiceImpl implements ProcurementService {
     private final SpeciesLookupService speciesLookupService;
     private final ProcurementLookupService procurementLookupService;
     private final ProcurementEmailService procurementEmailService;
+    private final LogisticsRepository logisticsRepository;
     private final Clock clock;
 
     @Autowired
@@ -66,10 +69,11 @@ public class ProcurementServiceImpl implements ProcurementService {
                                   ProcurementMapper procurementMapper,
                                   SpeciesLookupService speciesLookupService,
                                   ProcurementLookupService procurementLookupService,
-                                  ProcurementEmailService procurementEmailService) {
+                                  ProcurementEmailService procurementEmailService,
+                                  LogisticsRepository logisticsRepository) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
                 procurementMapper, speciesLookupService, procurementLookupService, procurementEmailService,
-                Clock.systemUTC());
+                logisticsRepository, Clock.systemUTC());
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -79,7 +83,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                            SpeciesLookupService speciesLookupService,
                            Clock clock) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
-                procurementMapper, speciesLookupService, null, null, clock);
+                procurementMapper, speciesLookupService, null, null, null, clock);
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -90,7 +94,27 @@ public class ProcurementServiceImpl implements ProcurementService {
                            ProcurementLookupService procurementLookupService,
                            Clock clock) {
         this(procurementRepository, procurementCancellationRepository, catchRepository,
-                procurementMapper, speciesLookupService, procurementLookupService, null, clock);
+                procurementMapper, speciesLookupService, procurementLookupService, null, null, clock);
+    }
+
+    ProcurementServiceImpl(ProcurementRepository procurementRepository,
+                           ProcurementCancellationRepository procurementCancellationRepository,
+                           CatchRecordRepository catchRepository,
+                           ProcurementMapper procurementMapper,
+                           SpeciesLookupService speciesLookupService,
+                           ProcurementLookupService procurementLookupService,
+                           ProcurementEmailService procurementEmailService,
+                           LogisticsRepository logisticsRepository,
+                           Clock clock) {
+        this.procurementRepository = procurementRepository;
+        this.procurementCancellationRepository = procurementCancellationRepository;
+        this.catchRepository = catchRepository;
+        this.procurementMapper = procurementMapper;
+        this.speciesLookupService = speciesLookupService;
+        this.procurementLookupService = procurementLookupService;
+        this.procurementEmailService = procurementEmailService;
+        this.logisticsRepository = logisticsRepository;
+        this.clock = clock;
     }
 
     ProcurementServiceImpl(ProcurementRepository procurementRepository,
@@ -101,14 +125,9 @@ public class ProcurementServiceImpl implements ProcurementService {
                            ProcurementLookupService procurementLookupService,
                            ProcurementEmailService procurementEmailService,
                            Clock clock) {
-        this.procurementRepository = procurementRepository;
-        this.procurementCancellationRepository = procurementCancellationRepository;
-        this.catchRepository = catchRepository;
-        this.procurementMapper = procurementMapper;
-        this.speciesLookupService = speciesLookupService;
-        this.procurementLookupService = procurementLookupService;
-        this.procurementEmailService = procurementEmailService;
-        this.clock = clock;
+        this(procurementRepository, procurementCancellationRepository, catchRepository,
+                procurementMapper, speciesLookupService, procurementLookupService, procurementEmailService,
+                null, clock);
     }
 
     @Override
@@ -555,6 +574,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                 catchRecords.put(cr.getId(), toCatchMap(cr));
             }
         }
+        Map<String, String> transportationStatusByLotId = resolveLatestTransportationStatuses(agentId, records);
 
         List<AgentDailyLotItemResponse> lots = records.stream().map(p -> {
             boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
@@ -582,6 +602,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .reasons(p.getReasons() == null ? List.of() : new ArrayList<>(p.getReasons()))
                     .comment(p.getComment())
                     .status(p.getStatus())
+                    .transportationStatus(transportationStatusByLotId.getOrDefault(p.getLotId(), "NOT_ASSIGNED"))
                     .locked(isLocked)
                     .confirmedAt(p.getConfirmedAt())
                     .createdAt(p.getCreatedAt())
@@ -597,6 +618,55 @@ public class ProcurementServiceImpl implements ProcurementService {
                 .totalActualWeight(QuantityUtils.qty(totalActual))
                 .lots(lots)
                 .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AgentDailyLotsResponse getTodayLotsByExporterAndAgent(UUID exporterId, UUID agentId, LocalDate date) {
+        if (exporterId == null) {
+            throw new BadRequestException("exporterId is required");
+        }
+        if (agentId == null) {
+            throw new BadRequestException("agentId is required");
+        }
+        if (procurementLookupService == null || !procurementLookupService.isExporterLinkedToAgent(exporterId, agentId)) {
+            throw new BadRequestException("Exporter " + exporterId + " is not linked with Agent " + agentId);
+        }
+        return getTodayLotsByAgent(agentId, date);
+    }
+
+    private Map<String, String> resolveLatestTransportationStatuses(UUID agentId, List<Procurement> records) {
+        if (logisticsRepository == null || records == null || records.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> lotIds = new LinkedHashSet<>();
+        for (Procurement p : records) {
+            if (p.getLotId() != null && !p.getLotId().isBlank()) {
+                lotIds.add(p.getLotId().trim());
+            }
+        }
+        if (lotIds.isEmpty()) {
+            return Map.of();
+        }
+        String lotIdsCsv = String.join(",", lotIds);
+        List<Logistics> logisticsList = logisticsRepository.findLatestByAgentIdAndLotIds(agentId, lotIdsCsv);
+        if (logisticsList == null || logisticsList.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> statusByLot = new HashMap<>();
+        // Ordered newest-first; putIfAbsent retains the latest status for each lotId.
+        for (Logistics logistics : logisticsList) {
+            if (logistics.getLots() == null || logistics.getStatus() == null) {
+                continue;
+            }
+            String logisticsStatus = logistics.getStatus().name();
+            for (String lotId : logistics.getLots()) {
+                if (lotId != null && lotIds.contains(lotId)) {
+                    statusByLot.putIfAbsent(lotId, logisticsStatus);
+                }
+            }
+        }
+        return statusByLot;
     }
 
     @Override

@@ -498,6 +498,43 @@ public class ProcurementController {
     }
 
     @Operation(
+            summary = "Fetch today's lots for an Agent under a linked Exporter [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Verifies in `Identity-Service.exporter_agents` that `exporterId` is actively linked to `agentId`.
+                    If linked, returns the same today's (or optional `date` `YYYY-MM-DD`, IST) non-cancelled lots as `/agent/{agentId}/lots/today`,
+                    including both procurement `status` (e.g. `VESSEL_OPERATOR_CONFIRMED`) and latest `transportationStatus` from `logistics` (e.g. `ASSIGNED`, `RECEIVED`, `CANCELED`, or `NOT_ASSIGNED`).
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Today's exporter-agent catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Exporter is not linked with Agent or invalid UUID/date format"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/exporter/{exporterId}/agent/{agentId}/lots/today")
+    public ResponseEntity<AgentDailyLotsResponse> getTodayLotsByExporterAndAgent(
+            @Parameter(
+                    description = "UUID of the exporter",
+                    required = true,
+                    example = "e2f82ea2-5a56-40df-9214-b6ddbfa32808"
+            )
+            @PathVariable("exporterId") UUID exporterId,
+            @Parameter(
+                    description = "UUID of the agent (buyerId)",
+                    required = true,
+                    example = "7857d8f5-861e-492e-a065-55360c5c6263"
+            )
+            @PathVariable("agentId") UUID agentId,
+            @Parameter(
+                    description = "Optional date filter (YYYY-MM-DD, defaults to today in IST)",
+                    example = "2026-12-23"
+            )
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(procurementService.getTodayLotsByExporterAndAgent(exporterId, agentId, date));
+    }
+
+    @Operation(
             summary = "Get procurement lot details by lotId [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Looks up procurement record(s) by `lotId` in the `procurement` table and enriches the response with full cross-service details:

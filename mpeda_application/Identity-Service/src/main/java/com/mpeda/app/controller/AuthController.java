@@ -2,6 +2,7 @@ package com.mpeda.app.controller;
 
 import com.mpeda.app.dto.request.LoginRequestDto;
 import com.mpeda.app.dto.request.RefreshTokenRequestDto;
+import com.mpeda.app.dto.request.RegisterAgentRequestDto;
 import com.mpeda.app.dto.request.RegisterCaptainRequestDto;
 import com.mpeda.app.dto.request.RegisterRequestDto;
 import com.mpeda.app.dto.request.ResetMpinRequestDto;
@@ -11,6 +12,7 @@ import com.mpeda.app.dto.request.UpdateUserProfileRequestDto;
 import com.mpeda.app.dto.response.ApiResponse;
 import com.mpeda.app.dto.response.LanguageResponseDto;
 import com.mpeda.app.dto.response.LoginResponseDto;
+import com.mpeda.app.dto.response.RegisterAgentResponseDto;
 import com.mpeda.app.dto.response.RegisterCaptainResponseDto;
 import com.mpeda.app.dto.response.RegisterResponseDto;
 import com.mpeda.app.dto.response.RoleResponseDto;
@@ -474,5 +476,87 @@ public class AuthController {
         log.info("REST request by Vessel Operator {} to delete Captain ID: {}", authentication.getName(), captainId);
         userService.deleteCaptain(authentication.getName(), captainId);
         return ResponseEntity.ok(ApiResponse.success("Captain deleted successfully", null));
+    }
+
+    @Operation(
+        summary = "Register or Link Agent under Exporter [🔒 EXPORTER]",
+        description = "**Required Roles:** EXPORTER\n\n" +
+                      "Allows an authenticated Exporter to either link an existing Agent (by providing `agentId`, UUID or `MPEDA-MOB-AG-...` userId) or create a new Agent under their network (by omitting `agentId` and providing `firstName`, `lastName`, and `mobileNumber`). " +
+                      "When creating a new Agent, sets default MPIN (`1234`) and `mobileVerified=false`. Multiple Exporters can map the same Agent."
+    )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(
+        description = "Agent registration or linking payload",
+        required = true,
+        content = @io.swagger.v3.oas.annotations.media.Content(
+            mediaType = "application/json",
+            schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RegisterAgentRequestDto.class),
+            examples = {
+                @io.swagger.v3.oas.annotations.media.ExampleObject(
+                    name = "Link Existing Agent",
+                    summary = "Link an already-registered Agent by agentId",
+                    value = """
+                    {
+                      "agentId": "MPEDA-MOB-AG-2026-72158"
+                    }
+                    """
+                ),
+                @io.swagger.v3.oas.annotations.media.ExampleObject(
+                    name = "Create New Agent",
+                    summary = "Register a new Agent under the Exporter",
+                    value = """
+                    {
+                      "firstName": "Akash",
+                      "middleName": "",
+                      "lastName": "Kamble",
+                      "mobileNumber": "9876543210",
+                      "email": "agent@example.com",
+                      "homePort": "46252953-5aab-46d4-a57f-99a121b25481",
+                      "language": "ENGLISH"
+                    }
+                    """
+                )
+            }
+        )
+    )
+    @ApiResponses(value = {
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Agent linked or registered successfully"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failed, missing required fields, or user does not have AGENT role"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid Bearer token"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only Exporter allowed"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Agent not found for provided agentId"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Agent already mapped to this Exporter or mobile/email already exists")
+    })
+    @PostMapping("/register-agent")
+    @PreAuthorize("hasRole('EXPORTER')")
+    public ResponseEntity<ApiResponse<RegisterAgentResponseDto>> registerAgent(
+            Authentication authentication,
+            @Valid @RequestBody RegisterAgentRequestDto requestDto) {
+        if (authentication == null || authentication.getName() == null || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
+            throw new InvalidCredentialsException("User authentication required. Please provide a valid Bearer access token.");
+        }
+        log.info("REST request by Exporter {} to register/link Agent (agentId={})", authentication.getName(), requestDto.agentId());
+        RegisterAgentResponseDto response = userService.registerAgent(authentication.getName(), requestDto);
+        return new ResponseEntity<>(ApiResponse.success(response.message(), response), HttpStatus.CREATED);
+    }
+
+    @Operation(
+        summary = "Get list of Agents under Exporter [🔒 EXPORTER]",
+        description = "**Required Roles:** EXPORTER\n\n" +
+                      "Fetches all active Agents mapped under the currently authenticated Exporter (role: EXPORTER)."
+    )
+    @ApiResponses(value = {
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Agents fetched successfully"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid Bearer token"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only Exporter allowed")
+    })
+    @GetMapping("/agents")
+    @PreAuthorize("hasRole('EXPORTER')")
+    public ResponseEntity<ApiResponse<List<UserResponseDto>>> getMyAgents(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
+            throw new InvalidCredentialsException("User authentication required. Please provide a valid Bearer access token.");
+        }
+        log.info("REST request by Exporter {} to fetch their Agents", authentication.getName());
+        List<UserResponseDto> agents = userService.getAgentsByExporter(authentication.getName());
+        return ResponseEntity.ok(ApiResponse.success("Agents fetched successfully", agents));
     }
 }

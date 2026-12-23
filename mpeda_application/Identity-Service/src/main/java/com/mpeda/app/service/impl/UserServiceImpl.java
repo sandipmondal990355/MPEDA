@@ -3,6 +3,7 @@ package com.mpeda.app.service.impl;
 import com.mpeda.app.dto.request.LoginRequestDto;
 import com.mpeda.app.dto.request.OtpRequest;
 import com.mpeda.app.dto.request.RefreshTokenRequestDto;
+import com.mpeda.app.dto.request.RegisterAgentRequestDto;
 import com.mpeda.app.dto.request.RegisterCaptainRequestDto;
 import com.mpeda.app.dto.request.RegisterRequestDto;
 import com.mpeda.app.dto.request.ResetMpinRequestDto;
@@ -12,11 +13,13 @@ import com.mpeda.app.dto.request.UpdateUserProfileRequestDto;
 import com.mpeda.app.dto.response.ApiResponse;
 import com.mpeda.app.dto.response.LanguageResponseDto;
 import com.mpeda.app.dto.response.LoginResponseDto;
+import com.mpeda.app.dto.response.RegisterAgentResponseDto;
 import com.mpeda.app.dto.response.RegisterCaptainResponseDto;
 import com.mpeda.app.dto.response.RegisterResponseDto;
 import com.mpeda.app.dto.response.RoleResponseDto;
 import com.mpeda.app.dto.response.UserResponseDto;
 import com.mpeda.app.entity.DeletedUser;
+import com.mpeda.app.entity.ExporterAgent;
 import com.mpeda.app.entity.Language;
 import com.mpeda.app.entity.Role;
 import com.mpeda.app.entity.SessionVerificationToken;
@@ -33,6 +36,7 @@ import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.exception.UserAlreadyExistsException;
 import com.mpeda.app.mapper.UserMapper;
 import com.mpeda.app.repository.DeletedUserRepository;
+import com.mpeda.app.repository.ExporterAgentRepository;
 import com.mpeda.app.repository.LanguageRepository;
 import com.mpeda.app.repository.SessionVerificationTokenRepository;
 import com.mpeda.app.repository.RoleRepository;
@@ -71,6 +75,7 @@ public class UserServiceImpl implements UserService {
     private final MobileOtpService mobileOtpService;
     private final EmailService emailService;
     private final VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
+    private final ExporterAgentRepository exporterAgentRepository;
     private final DeletedUserRepository deletedUserRepository;
     private final HarbourLookupService harbourLookupService;
 
@@ -665,22 +670,196 @@ public class UserServiceImpl implements UserService {
     }
 
     private User getAuthenticatedVesselOperator(String ownerIdentifier) {
-        if (ownerIdentifier == null || ownerIdentifier.isBlank()) {
-            throw new IllegalArgumentException("Vessel Operator identifier is required.");
+        return getAuthenticatedUserWithRole(ownerIdentifier, "VESSEL_OPERATOR", "Vessel Operator");
+    }
+
+    private User getAuthenticatedExporter(String exporterIdentifier) {
+        return getAuthenticatedUserWithRole(exporterIdentifier, "EXPORTER", "Exporter");
+    }
+
+    private User getAuthenticatedUserWithRole(String identifier, String requiredRole, String roleLabel) {
+        if (identifier == null || identifier.isBlank()) {
+            throw new IllegalArgumentException(roleLabel + " identifier is required.");
         }
 
-        User owner = userRepository.findByUserIdOrEmailOrMobileNumber(ownerIdentifier, ownerIdentifier, ownerIdentifier)
-                .orElseThrow(() -> new ResourceNotFoundException("Vessel Operator not found with identifier: " + ownerIdentifier));
+        User user = userRepository.findByUserIdOrEmailOrMobileNumber(identifier, identifier, identifier)
+                .orElseThrow(() -> new ResourceNotFoundException(roleLabel + " not found with identifier: " + identifier));
 
-        boolean isVesselOperator = owner.getUserRoles() != null && owner.getUserRoles().stream()
-                .anyMatch(ur -> ur.getIsActive() && "VESSEL_OPERATOR".equals(ur.getRole().getName()));
+        boolean hasRole = user.getUserRoles() != null && user.getUserRoles().stream()
+                .anyMatch(ur -> ur.getIsActive() && requiredRole.equals(ur.getRole().getName()));
 
-        if (!isVesselOperator) {
-            log.warn("User {} attempted Vessel Operator action without VESSEL_OPERATOR role", owner.getUserId());
-            throw new AccountStatusException("Only authenticated Vessel Operators are permitted to perform this action.");
+        if (!hasRole) {
+            log.warn("User {} attempted {} action without {} role", user.getUserId(), roleLabel, requiredRole);
+            throw new AccountStatusException("Only authenticated " + roleLabel + "s are permitted to perform this action.");
         }
 
-        return owner;
+        return user;
+    }
+
+    @Override
+    @Transactional
+    public RegisterAgentResponseDto registerAgent(String exporterIdentifier, RegisterAgentRequestDto requestDto) {
+        User exporter = getAuthenticatedExporter(exporterIdentifier);
+
+        if (requestDto.agentId() != null && !requestDto.agentId().isBlank()) {
+            String trimmedAgentId = requestDto.agentId().trim();
+            User agent = resolveUserByIdOrUserId(trimmedAgentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Agent not found with agentId: " + trimmedAgentId));
+
+            boolean isAgent = agent.getUserRoles() != null && agent.getUserRoles().stream()
+                    .anyMatch(ur -> ur.getIsActive() && "AGENT".equals(ur.getRole().getName()));
+            if (!isAgent) {
+                throw new IllegalArgumentException("User " + trimmedAgentId + " does not have the AGENT role.");
+            }
+            if (agent.getStatus() == UserStatus.REJECTED || agent.getStatus() == UserStatus.BLOCKED || agent.getStatus() == UserStatus.INACTIVE) {
+                throw new AccountStatusException("Agent account " + agent.getUserId() + " is not active (status: " + agent.getStatus() + ").");
+            }
+
+            ExporterAgent mapping = exporterAgentRepository
+                    .findByExporterUserIdAndAgentUserId(exporter.getUserId(), agent.getUserId())
+                    .orElse(null);
+
+            if (mapping != null) {
+                if (!Boolean.TRUE.equals(mapping.getIsDeleted())) {
+                    throw new UserAlreadyExistsException("Agent " + agent.getUserId()
+                            + " is already mapped to Exporter " + exporter.getUserId());
+                }
+                mapping.setIsDeleted(false);
+                exporterAgentRepository.save(mapping);
+            } else {
+                exporterAgentRepository.save(ExporterAgent.builder()
+                        .exporterUserId(exporter.getUserId())
+                        .agentUserId(agent.getUserId())
+                        .isDeleted(false)
+                        .build());
+            }
+
+            log.info("Existing Agent {} linked to Exporter {}", agent.getUserId(), exporter.getUserId());
+            return new RegisterAgentResponseDto(
+                    agent.getId(),
+                    agent.getUserId(),
+                    agent.getFirstName(),
+                    agent.getMiddleName(),
+                    agent.getLastName(),
+                    agent.getFullName(),
+                    agent.getMobileNumber(),
+                    agent.getEmail(),
+                    exporter.getUserId(),
+                    "AGENT",
+                    agent.getStatus(),
+                    agent.getMobileVerified(),
+                    null,
+                    true,
+                    "Existing Agent linked to Exporter successfully."
+            );
+        }
+
+        // Create a new AGENT user and link to Exporter
+        if (requestDto.firstName() == null || requestDto.firstName().isBlank()) {
+            throw new IllegalArgumentException("First name is required when creating a new Agent.");
+        }
+        if (requestDto.lastName() == null || requestDto.lastName().isBlank()) {
+            throw new IllegalArgumentException("Last name is required when creating a new Agent.");
+        }
+        if (requestDto.mobileNumber() == null || !requestDto.mobileNumber().trim().matches("^[0-9]{10}$")) {
+            throw new IllegalArgumentException("Valid 10-digit mobile number is required when creating a new Agent.");
+        }
+
+        String plainMobile = requestDto.mobileNumber().trim();
+        if (userRepository.existsByMobileNumber(plainMobile)) {
+            throw new UserAlreadyExistsException("User with mobile number " + plainMobile + " already exists.");
+        }
+
+        String email = (requestDto.email() != null && !requestDto.email().isBlank())
+                ? requestDto.email().trim() : null;
+        if (email != null && userRepository.existsByEmail(email)) {
+            throw new UserAlreadyExistsException("User with email " + email + " already exists.");
+        }
+
+        Role agentRole = roleRepository.findByName("AGENT")
+                .orElseThrow(() -> new IllegalStateException("AGENT role is not configured in the system."));
+
+        String langCode = requestDto.language() != null ? requestDto.language().name().toLowerCase() : "en";
+        Language language = languageRepository.findByCode(langCode)
+                .or(() -> languageRepository.findByCode("en"))
+                .orElseGet(() -> languageRepository.findAll().stream().findFirst().orElse(null));
+
+        String defaultMpin = "1234";
+        String agentUserId = userIdGenerator.generateMobileUserId(MobileRole.AGENT);
+
+        User agent = User.builder()
+                .firstName(requestDto.firstName().trim())
+                .middleName(requestDto.middleName() != null && !requestDto.middleName().isBlank() ? requestDto.middleName().trim() : null)
+                .lastName(requestDto.lastName().trim())
+                .userId(agentUserId)
+                .mobileNumber(plainMobile)
+                .email(email)
+                .homePort(requestDto.homePort() != null && !requestDto.homePort().isBlank() ? requestDto.homePort().trim() : null)
+                .mobileVerified(false)
+                .emailVerified(false)
+                .mpin(passwordEncoder.encode(defaultMpin))
+                .status(UserStatus.ACTIVE)
+                .registrationStatus("APPROVED")
+                .language(language)
+                .build();
+
+        agent.addRole(agentRole);
+        User savedAgent = userRepository.save(agent);
+
+        exporterAgentRepository.save(ExporterAgent.builder()
+                .exporterUserId(exporter.getUserId())
+                .agentUserId(savedAgent.getUserId())
+                .isDeleted(false)
+                .build());
+
+        log.info("New Agent {} registered and mapped to Exporter {}", savedAgent.getUserId(), exporter.getUserId());
+        return new RegisterAgentResponseDto(
+                savedAgent.getId(),
+                savedAgent.getUserId(),
+                savedAgent.getFirstName(),
+                savedAgent.getMiddleName(),
+                savedAgent.getLastName(),
+                savedAgent.getFullName(),
+                savedAgent.getMobileNumber(),
+                savedAgent.getEmail(),
+                exporter.getUserId(),
+                "AGENT",
+                savedAgent.getStatus(),
+                savedAgent.getMobileVerified(),
+                defaultMpin,
+                false,
+                "Agent registered successfully with default MPIN 1234. Agent must login with default MPIN 1234 and verify mobile OTP to reset MPIN."
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserResponseDto> getAgentsByExporter(String exporterIdentifier) {
+        log.info("Fetching Agents list for Exporter: {}", exporterIdentifier);
+        User exporter = getAuthenticatedExporter(exporterIdentifier);
+
+        List<String> agentUserIds = exporterAgentRepository.findByExporterUserIdAndIsDeletedFalse(exporter.getUserId()).stream()
+                .map(ExporterAgent::getAgentUserId)
+                .toList();
+
+        if (agentUserIds.isEmpty()) {
+            return List.of();
+        }
+
+        return HarbourLookupService.enrichAll(
+                userRepository.findByUserIdInOrderByCreatedAtDesc(agentUserIds).stream()
+                        .map(userMapper::toResponseDto)
+                        .toList(),
+                harbourLookupService);
+    }
+
+    private java.util.Optional<User> resolveUserByIdOrUserId(String identifier) {
+        try {
+            UUID uuid = UUID.fromString(identifier);
+            return userRepository.findById(uuid);
+        } catch (IllegalArgumentException ex) {
+            return userRepository.findByUserId(identifier);
+        }
     }
 
 

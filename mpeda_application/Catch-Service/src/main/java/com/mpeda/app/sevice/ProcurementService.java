@@ -56,6 +56,8 @@ public interface ProcurementService {
 
     AgentDailyLotsResponse getTodayLotsByAgent(UUID agentId, LocalDate date);
 
+    AgentDailyLotsResponse getTodayLotsByExporterAndAgent(UUID exporterId, UUID agentId, LocalDate date);
+
     LotDetailsResponse getByLotId(String lotId);
 
     int releaseExpiredLocks();

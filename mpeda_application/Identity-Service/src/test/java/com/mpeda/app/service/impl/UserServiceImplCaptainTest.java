@@ -14,6 +14,7 @@ import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.exception.UserAlreadyExistsException;
 import com.mpeda.app.mapper.UserMapper;
 import com.mpeda.app.repository.DeletedUserRepository;
+import com.mpeda.app.repository.ExporterAgentRepository;
 import com.mpeda.app.repository.LanguageRepository;
 import com.mpeda.app.repository.RoleRepository;
 import com.mpeda.app.repository.SessionVerificationTokenRepository;
@@ -64,6 +65,7 @@ class UserServiceImplCaptainTest {
     @Mock private MobileOtpService mobileOtpService;
     @Mock private EmailService emailService;
     @Mock private VesselOwnerCaptainRepository vesselOwnerCaptainRepository;
+    @Mock private ExporterAgentRepository exporterAgentRepository;
     @Mock private DeletedUserRepository deletedUserRepository;
     @Mock private HarbourLookupService harbourLookupService;
 
