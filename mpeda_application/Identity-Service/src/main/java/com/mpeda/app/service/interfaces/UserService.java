@@ -3,6 +3,7 @@ package com.mpeda.app.service.interfaces;
 import com.mpeda.app.dto.request.*;
 import com.mpeda.app.dto.response.ApiResponse;
 import com.mpeda.app.dto.request.UpdateCaptainRequestDto;
+import com.mpeda.app.dto.response.ExporterAgentsResponseDto;
 import com.mpeda.app.dto.response.LanguageResponseDto;
 import com.mpeda.app.dto.response.LoginResponseDto;
 import com.mpeda.app.dto.response.RegisterAgentResponseDto;
@@ -43,6 +44,10 @@ public interface UserService {
     void deleteCaptain(String ownerIdentifier, UUID captainId);
 
     RegisterAgentResponseDto registerAgent(String exporterIdentifier, RegisterAgentRequestDto requestDto);
+
+    List<UserResponseDto> getAllAgents();
+
+    ExporterAgentsResponseDto getAgentsByExporterId(UUID exporterId, String callerIdentifier, boolean isAdmin);
 
     List<UserResponseDto> getAgentsByExporter(String exporterIdentifier);
 }

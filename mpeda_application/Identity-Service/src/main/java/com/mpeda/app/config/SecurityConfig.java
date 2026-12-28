@@ -114,7 +114,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/auth/register-captain").hasRole("VESSEL_OPERATOR")
                 .requestMatchers("/api/v1/auth/captains", "/api/v1/auth/captains/**").hasRole("VESSEL_OPERATOR")
                 .requestMatchers("/api/v1/auth/register-agent").hasRole("EXPORTER")
-                .requestMatchers("/api/v1/auth/agents", "/api/v1/auth/agents/**").hasRole("EXPORTER")
+                .requestMatchers("/api/v1/auth/agents").hasRole("ADMIN")
+                .requestMatchers("/api/v1/auth/exporters/*/agents").hasAnyRole("EXPORTER", "ADMIN")
 
                 // Mobile Application & Common Public Endpoints
                 .requestMatchers(

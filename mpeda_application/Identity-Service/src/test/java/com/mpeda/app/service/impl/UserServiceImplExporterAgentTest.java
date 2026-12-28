@@ -1,6 +1,7 @@
 package com.mpeda.app.service.impl;
 
 import com.mpeda.app.dto.request.RegisterAgentRequestDto;
+import com.mpeda.app.dto.response.ExporterAgentsResponseDto;
 import com.mpeda.app.dto.response.RegisterAgentResponseDto;
 import com.mpeda.app.dto.response.UserResponseDto;
 import com.mpeda.app.entity.ExporterAgent;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -172,6 +174,62 @@ class UserServiceImplExporterAgentTest {
 
         assertEquals(1, result.size());
         assertEquals(agent.getUserId(), result.get(0).userId());
+    }
+
+    @Test
+    void getAllAgents_returnsAllAgentDtos() {
+        User agent = userWithRole("MPEDA-MOB-AG-2026-40123", "AGENT");
+        UserResponseDto dto = new UserResponseDto(
+                agent.getId(), agent.getUserId(), agent.getFirstName(), null, agent.getLastName(),
+                agent.getFullName(), agent.getEmail(), false, agent.getMobileNumber(), true,
+                Set.of("AGENT"), null, null, null, null, null, agent.getStatus(), null, null, null, null);
+
+        when(userRepository.findByUserRoles_Role_Name("AGENT")).thenReturn(List.of(agent));
+        when(userMapper.toResponseDto(agent)).thenReturn(dto);
+
+        List<UserResponseDto> result = userService.getAllAgents();
+
+        assertEquals(1, result.size());
+        assertEquals(agent.getUserId(), result.get(0).userId());
+    }
+
+    @Test
+    void getAgentsByExporterId_adminCanFetchAnyExporterAgents() {
+        User exporter = userWithRole("MPEDA-MOB-EX-2026-56708", "EXPORTER");
+        User agent = userWithRole("MPEDA-MOB-AG-2026-40123", "AGENT");
+        ExporterAgent mapping = ExporterAgent.builder()
+                .exporterUserId(exporter.getUserId())
+                .agentUserId(agent.getUserId())
+                .isDeleted(false)
+                .build();
+
+        when(userRepository.findById(exporter.getId())).thenReturn(Optional.of(exporter));
+        when(exporterAgentRepository.findByExporterUserIdAndIsDeletedFalse(exporter.getUserId()))
+                .thenReturn(List.of(mapping));
+        when(userRepository.findByUserIdInOrderByCreatedAtDesc(List.of(agent.getUserId())))
+                .thenReturn(List.of(agent));
+
+        ExporterAgentsResponseDto result = userService.getAgentsByExporterId(exporter.getId(), "MPEDA-MOB-AD-2026-00001", true);
+
+        assertEquals(exporter.getId(), result.exporterId());
+        assertEquals(exporter.getUserId(), result.exporter().userId());
+        assertEquals("EXPORTER", result.exporter().role());
+        assertEquals(1, result.totalAgents());
+        assertEquals(agent.getId(), result.agents().get(0).id());
+        assertEquals(agent.getUserId(), result.agents().get(0).userId());
+    }
+
+    @Test
+    void getAgentsByExporterId_exporterCannotFetchAnotherExportersAgents() {
+        User targetExporter = userWithRole("MPEDA-MOB-EX-2026-56708", "EXPORTER");
+        User callerExporter = userWithRole("MPEDA-MOB-EX-2026-99999", "EXPORTER");
+
+        when(userRepository.findById(targetExporter.getId())).thenReturn(Optional.of(targetExporter));
+        when(userRepository.findByUserIdOrEmailOrMobileNumber(callerExporter.getUserId(), callerExporter.getUserId(), callerExporter.getUserId()))
+                .thenReturn(Optional.of(callerExporter));
+
+        assertThrows(AccessDeniedException.class,
+                () -> userService.getAgentsByExporterId(targetExporter.getId(), callerExporter.getUserId(), false));
     }
 
     private static User userWithRole(String userId, String roleName) {

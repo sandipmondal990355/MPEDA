@@ -11,6 +11,7 @@ import com.mpeda.app.dto.request.SetInitialMpinRequestDto;
 import com.mpeda.app.dto.request.UpdateCaptainRequestDto;
 import com.mpeda.app.dto.request.UpdateUserProfileRequestDto;
 import com.mpeda.app.dto.response.ApiResponse;
+import com.mpeda.app.dto.response.ExporterAgentsResponseDto;
 import com.mpeda.app.dto.response.LanguageResponseDto;
 import com.mpeda.app.dto.response.LoginResponseDto;
 import com.mpeda.app.dto.response.RegisterAgentResponseDto;
@@ -49,15 +50,19 @@ import com.mpeda.app.service.interfaces.UserService;
 import com.mpeda.app.util.UserIdGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -829,6 +834,77 @@ public class UserServiceImpl implements UserService {
                 defaultMpin,
                 false,
                 "Agent registered successfully with default MPIN 1234. Agent must login with default MPIN 1234 and verify mobile OTP to reset MPIN."
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserResponseDto> getAllAgents() {
+        log.info("Fetching all Agents list");
+        List<UserResponseDto> agents = userRepository.findByUserRoles_Role_Name("AGENT").stream()
+                .map(userMapper::toResponseDto)
+                .toList();
+        return HarbourLookupService.enrichAll(agents, harbourLookupService);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExporterAgentsResponseDto getAgentsByExporterId(UUID exporterId, String callerIdentifier, boolean isAdmin) {
+        log.info("Fetching Agents list for Exporter UUID: {} (caller={}, isAdmin={})", exporterId, callerIdentifier, isAdmin);
+        User exporter = userRepository.findById(exporterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Exporter not found with id: " + exporterId));
+
+        Set<String> exporterRoles = exporter.getUserRoles() == null
+                ? Set.of()
+                : exporter.getUserRoles().stream()
+                        .filter(ur -> Boolean.TRUE.equals(ur.getIsActive()))
+                        .map(ur -> ur.getRole().getName())
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        if (!exporterRoles.contains("EXPORTER")) {
+            throw new IllegalArgumentException("User with id " + exporterId + " does not have EXPORTER role.");
+        }
+
+        if (!isAdmin) {
+            User caller = getAuthenticatedExporter(callerIdentifier);
+            if (!caller.getId().equals(exporter.getId())) {
+                throw new AccessDeniedException("Exporters can only view their own mapped agents.");
+            }
+        }
+
+        List<String> agentUserIds = exporterAgentRepository.findByExporterUserIdAndIsDeletedFalse(exporter.getUserId()).stream()
+                .map(ExporterAgent::getAgentUserId)
+                .toList();
+
+        List<ExporterAgentsResponseDto.AgentSummaryDto> agents = agentUserIds.isEmpty()
+                ? List.of()
+                : userRepository.findByUserIdInOrderByCreatedAtDesc(agentUserIds).stream()
+                        .map(agent -> new ExporterAgentsResponseDto.AgentSummaryDto(
+                                agent.getId(),
+                                agent.getUserId(),
+                                agent.getFullName(),
+                                agent.getStatus()
+                        ))
+                        .toList();
+
+        ExporterAgentsResponseDto.ExporterSummaryDto exporterSummary = new ExporterAgentsResponseDto.ExporterSummaryDto(
+                exporter.getId(),
+                exporter.getUserId(),
+                exporter.getFirstName(),
+                exporter.getLastName(),
+                exporter.getFullName(),
+                exporter.getMobileNumber(),
+                exporter.getEmail(),
+                exporter.getStatus(),
+                "EXPORTER",
+                exporterRoles
+        );
+
+        return new ExporterAgentsResponseDto(
+                exporter.getId(),
+                exporterSummary,
+                agents.size(),
+                agents
         );
     }
 

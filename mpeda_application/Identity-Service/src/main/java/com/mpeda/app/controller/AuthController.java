@@ -10,6 +10,7 @@ import com.mpeda.app.dto.request.SetInitialMpinRequestDto;
 import com.mpeda.app.dto.request.UpdateCaptainRequestDto;
 import com.mpeda.app.dto.request.UpdateUserProfileRequestDto;
 import com.mpeda.app.dto.response.ApiResponse;
+import com.mpeda.app.dto.response.ExporterAgentsResponseDto;
 import com.mpeda.app.dto.response.LanguageResponseDto;
 import com.mpeda.app.dto.response.LoginResponseDto;
 import com.mpeda.app.dto.response.RegisterAgentResponseDto;
@@ -38,6 +39,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 import java.util.List;
 import java.util.UUID;
@@ -540,23 +543,51 @@ public class AuthController {
     }
 
     @Operation(
-        summary = "Get list of Agents under Exporter [🔒 EXPORTER]",
-        description = "**Required Roles:** EXPORTER\n\n" +
-                      "Fetches all active Agents mapped under the currently authenticated Exporter (role: EXPORTER)."
+        summary = "Get list of Agents [🔒 ADMIN]",
+        description = "**Required Roles:** ADMIN\n\n" +
+                      "Fetches all registered Agents."
     )
     @ApiResponses(value = {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Agents fetched successfully"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid Bearer token"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only Exporter allowed")
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only Admin allowed")
     })
     @GetMapping("/agents")
-    @PreAuthorize("hasRole('EXPORTER')")
-    public ResponseEntity<ApiResponse<List<UserResponseDto>>> getMyAgents(Authentication authentication) {
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<List<UserResponseDto>>> getAllAgents(Authentication authentication) {
         if (authentication == null || authentication.getName() == null || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
             throw new InvalidCredentialsException("User authentication required. Please provide a valid Bearer access token.");
         }
-        log.info("REST request by Exporter {} to fetch their Agents", authentication.getName());
-        List<UserResponseDto> agents = userService.getAgentsByExporter(authentication.getName());
+        log.info("REST request by Admin {} to fetch all Agents", authentication.getName());
+        List<UserResponseDto> agents = userService.getAllAgents();
         return ResponseEntity.ok(ApiResponse.success("Agents fetched successfully", agents));
+    }
+
+    @Operation(
+        summary = "Get list of Agents under Exporter [🔒 EXPORTER, ADMIN]",
+        description = "**Required Roles:** EXPORTER or ADMIN\n\n" +
+                      "Fetches all active Agents mapped under the specified Exporter UUID."
+    )
+    @ApiResponses(value = {
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Agents fetched successfully"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Target user does not have EXPORTER role"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid Bearer token"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Forbidden - Only Exporter or Admin allowed"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Exporter not found")
+    })
+    @GetMapping("/exporters/{exporterId}/agents")
+    @PreAuthorize("hasAnyRole('EXPORTER', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ExporterAgentsResponseDto>> getAgentsByExporterId(
+            Authentication authentication,
+            @Parameter(description = "Exporter UUID", example = "e2f82ea2-5a56-40df-9214-b6ddbfa32808")
+            @PathVariable UUID exporterId) {
+        if (authentication == null || authentication.getName() == null || "anonymousUser".equalsIgnoreCase(authentication.getName())) {
+            throw new InvalidCredentialsException("User authentication required. Please provide a valid Bearer access token.");
+        }
+        boolean isAdmin = authentication.getAuthorities() != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        log.info("REST request by {} (isAdmin={}) to fetch Agents for Exporter {}", authentication.getName(), isAdmin, exporterId);
+        ExporterAgentsResponseDto response = userService.getAgentsByExporterId(exporterId, authentication.getName(), isAdmin);
+        return ResponseEntity.ok(ApiResponse.success("Agents fetched successfully", response));
     }
 }
