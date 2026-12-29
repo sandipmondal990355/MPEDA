@@ -380,6 +380,35 @@ public class ProcurementLookupService {
         }
     }
 
+    /**
+     * Fetches all active (non-deleted) agent UUIDs mapped under the given exporter UUID
+     * in {@code Identity-Service.exporter_agents}.
+     */
+    public List<UUID> findAgentIdsByExporterId(UUID exporterId) {
+        if (exporterId == null || identityJdbc == null) {
+            return List.of();
+        }
+        String sql = """
+                SELECT DISTINCT a.id
+                FROM exporter_agents ea
+                JOIN users e ON e.user_id = ea.exporter_user_id
+                JOIN users a ON a.user_id = ea.agent_user_id
+                WHERE e.id = :exporterId
+                  AND COALESCE(ea.is_deleted, FALSE) = FALSE
+                """;
+        try {
+            return identityJdbc.query(
+                    sql,
+                    new MapSqlParameterSource("exporterId", exporterId),
+                    (rs, rowNum) -> rs.getObject("id", UUID.class)
+            );
+        } catch (Exception ex) {
+            log.warn("Failed to look up agent IDs for exporter {} in Identity-Service DB: {}",
+                    exporterId, ex.getMessage());
+            return List.of();
+        }
+    }
+
     private static String buildFullName(String first, String middle, String last) {
         StringBuilder sb = new StringBuilder();
         for (String part : List.of(

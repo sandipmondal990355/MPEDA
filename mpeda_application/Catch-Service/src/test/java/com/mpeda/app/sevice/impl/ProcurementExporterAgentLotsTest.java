@@ -2,6 +2,7 @@ package com.mpeda.app.sevice.impl;
 
 import com.mpeda.app.controller.ProcurementController;
 import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
+import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
 import com.mpeda.app.entity.Logistics;
 import com.mpeda.app.entity.Procurement;
 import com.mpeda.app.enums.TransportationStatus;
@@ -33,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -138,7 +140,7 @@ class ProcurementExporterAgentLotsTest {
         when(procurementLookupService.findTripsByIds(any())).thenReturn(Map.of());
         when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
         when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Yellowfin Tuna"));
-        when(logisticsRepository.findLatestByAgentIdAndLotIds(eq(agentId), anyString()))
+        when(logisticsRepository.findLatestByAgentIdsAndLotIds(eq(List.of(agentId)), anyString()))
                 .thenReturn(List.of(newestAssigned, olderCanceled));
 
         AgentDailyLotsResponse response = service.getTodayLotsByExporterAndAgent(exporterId, agentId, date);
@@ -164,5 +166,144 @@ class ProcurementExporterAgentLotsTest {
         ResponseEntity<AgentDailyLotsResponse> res = controller.getTodayLotsByExporterAndAgent(exporterId, agentId, date);
         assertEquals(200, res.getStatusCode().value());
         assertEquals(expected, res.getBody());
+    }
+
+    @Test
+    void getTodayLotsByExporter_returnsEmptyWhenNoAgentsLinked() {
+        UUID exporterId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2026, 12, 24);
+
+        when(procurementLookupService.findAgentIdsByExporterId(exporterId)).thenReturn(List.of());
+        when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
+
+        ExporterDailyLotsResponse response = service.getTodayLotsByExporter(exporterId, date);
+
+        assertEquals(exporterId, response.getExporterId());
+        assertEquals(0, response.getTotalAgents());
+        assertEquals(0, response.getTotalLots());
+    }
+
+    @Test
+    void getTodayLotsByExporter_aggregatesLotsAcrossAllLinkedAgents() {
+        UUID exporterId = UUID.randomUUID();
+        UUID agent1 = UUID.randomUUID();
+        UUID agent2 = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2026, 12, 24);
+
+        Procurement lotA = new Procurement();
+        lotA.setId(UUID.randomUUID());
+        lotA.setLotId("LOT-20261224-AAA11111");
+        lotA.setBuyerId(agent1);
+        lotA.setSpeciesId(speciesId);
+        lotA.setActualWeight(new BigDecimal("400.000"));
+        lotA.setStatus("VESSEL_OPERATOR_CONFIRMED");
+        lotA.setCreatedAt(OffsetDateTime.parse("2026-12-24T08:00:00Z"));
+
+        Procurement lotB = new Procurement();
+        lotB.setId(UUID.randomUUID());
+        lotB.setLotId("LOT-20261224-BBB22222");
+        lotB.setBuyerId(agent2);
+        lotB.setSpeciesId(speciesId);
+        lotB.setActualWeight(new BigDecimal("250.000"));
+        lotB.setStatus("AGENT_CONFIRMED");
+        lotB.setCreatedAt(OffsetDateTime.parse("2026-12-24T09:00:00Z"));
+
+        Logistics logistics = new Logistics();
+        logistics.setLots(List.of("LOT-20261224-AAA11111"));
+        logistics.setStatus(TransportationStatus.RECEIVED);
+
+        when(procurementLookupService.findAgentIdsByExporterId(exporterId)).thenReturn(List.of(agent1, agent2));
+        when(procurementRepository.findTodayLotsByAgents(eq(List.of(agent1, agent2)), any(), any()))
+                .thenReturn(List.of(lotA, lotB));
+        when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Grouper"));
+        when(logisticsRepository.findLatestByAgentIdsAndLotIds(eq(List.of(agent1, agent2)), anyString()))
+                .thenReturn(List.of(logistics));
+
+        ExporterDailyLotsResponse response = service.getTodayLotsByExporter(exporterId, date);
+
+        assertEquals(2, response.getTotalAgents());
+        assertEquals(2, response.getTotalLots());
+        assertEquals(new BigDecimal("650.000"), response.getTotalActualWeight());
+        assertEquals(agent1, response.getLots().get(0).getAgentId());
+        assertEquals("VESSEL_OPERATOR_CONFIRMED", response.getLots().get(0).getStatus());
+        assertEquals("RECEIVED", response.getLots().get(0).getTransportationStatus());
+        assertEquals(agent2, response.getLots().get(1).getAgentId());
+        assertEquals("NOT_ASSIGNED", response.getLots().get(1).getTransportationStatus());
+    }
+
+    @Test
+    void controllerDelegatesGetTodayLotsByExporter() {
+        ProcurementService mockService = org.mockito.Mockito.mock(ProcurementService.class);
+        ProcurementController controller = new ProcurementController(mockService);
+        UUID exporterId = UUID.randomUUID();
+        LocalDate date = LocalDate.of(2026, 12, 24);
+        ExporterDailyLotsResponse expected = ExporterDailyLotsResponse.builder()
+                .exporterId(exporterId).totalAgents(1).totalLots(0).build();
+
+        when(mockService.getTodayLotsByExporter(exporterId, date)).thenReturn(expected);
+
+        ResponseEntity<ExporterDailyLotsResponse> res = controller.getTodayLotsByExporter(exporterId, date);
+        assertEquals(200, res.getStatusCode().value());
+        assertEquals(expected, res.getBody());
+    }
+
+    @Test
+    void getTodayLotsByExporterAndAgent_whenDateIsNull_fetchesAllRecordsAndSetsDateNull() {
+        UUID exporterId = UUID.randomUUID();
+        UUID agentId = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+
+        Procurement lot = new Procurement();
+        lot.setId(UUID.randomUUID());
+        lot.setLotId("LOT-20261220-AAA11111");
+        lot.setBuyerId(agentId);
+        lot.setSpeciesId(speciesId);
+        lot.setActualWeight(new BigDecimal("120.000"));
+        lot.setStatus("AGENT_CONFIRMED");
+        lot.setCreatedAt(OffsetDateTime.parse("2026-12-20T08:00:00Z"));
+
+        when(procurementLookupService.isExporterLinkedToAgent(exporterId, agentId)).thenReturn(true);
+        when(procurementRepository.findAllLotsByAgent(agentId)).thenReturn(List.of(lot));
+        when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Tuna"));
+        when(logisticsRepository.findLatestByAgentIdsAndLotIds(eq(List.of(agentId)), anyString()))
+                .thenReturn(List.of());
+
+        AgentDailyLotsResponse response = service.getTodayLotsByExporterAndAgent(exporterId, agentId, null);
+
+        assertNull(response.getDate());
+        assertEquals(1, response.getTotalLots());
+        assertEquals("LOT-20261220-AAA11111", response.getLots().get(0).getLotId());
+    }
+
+    @Test
+    void getTodayLotsByExporter_whenDateIsNull_fetchesAllRecordsAndSetsDateNull() {
+        UUID exporterId = UUID.randomUUID();
+        UUID agent1 = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+
+        Procurement lot = new Procurement();
+        lot.setId(UUID.randomUUID());
+        lot.setLotId("LOT-20261219-BBB22222");
+        lot.setBuyerId(agent1);
+        lot.setSpeciesId(speciesId);
+        lot.setActualWeight(new BigDecimal("200.000"));
+        lot.setStatus("VESSEL_OPERATOR_CONFIRMED");
+        lot.setCreatedAt(OffsetDateTime.parse("2026-12-19T08:00:00Z"));
+
+        when(procurementLookupService.findAgentIdsByExporterId(exporterId)).thenReturn(List.of(agent1));
+        when(procurementRepository.findAllLotsByAgents(List.of(agent1))).thenReturn(List.of(lot));
+        when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Grouper"));
+        when(logisticsRepository.findLatestByAgentIdsAndLotIds(eq(List.of(agent1)), anyString()))
+                .thenReturn(List.of());
+
+        ExporterDailyLotsResponse response = service.getTodayLotsByExporter(exporterId, null);
+
+        assertNull(response.getDate());
+        assertEquals(1, response.getTotalLots());
+        assertEquals("LOT-20261219-BBB22222", response.getLots().get(0).getLotId());
     }
 }

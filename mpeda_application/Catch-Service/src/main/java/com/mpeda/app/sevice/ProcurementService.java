@@ -5,6 +5,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
 import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -57,6 +58,8 @@ public interface ProcurementService {
     AgentDailyLotsResponse getTodayLotsByAgent(UUID agentId, LocalDate date);
 
     AgentDailyLotsResponse getTodayLotsByExporterAndAgent(UUID exporterId, UUID agentId, LocalDate date);
+
+    ExporterDailyLotsResponse getTodayLotsByExporter(UUID exporterId, LocalDate date);
 
     LotDetailsResponse getByLotId(String lotId);
 

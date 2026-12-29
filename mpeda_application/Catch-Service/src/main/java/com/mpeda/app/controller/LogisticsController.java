@@ -5,6 +5,7 @@ import com.mpeda.app.dto.logistics.LogisticsResponse;
 import com.mpeda.app.security.SecurityRoles;
 import com.mpeda.app.sevice.LogisticsService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,10 +17,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/logistics")
@@ -77,5 +82,29 @@ public class LogisticsController {
     public ResponseEntity<LogisticsResponse> assignTransportation(
             @Valid @RequestBody AssignTransportationRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(logisticsService.assignTransportation(request));
+    }
+
+    @Operation(
+            summary = "Mark assigned transportation as received [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Updates the `logistics` record status from `ASSIGNED` to `RECEIVED` and records the `receivedAt` timestamp.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Logistics status updated to RECEIVED successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID or current status is not ASSIGNED"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges"),
+            @ApiResponse(responseCode = "404", description = "Logistics record not found")
+    })
+    @PutMapping("/{logisticsId}/receive")
+    public ResponseEntity<LogisticsResponse> markAsReceived(
+            @Parameter(
+                    description = "UUID of the logistics record",
+                    required = true,
+                    example = "11111111-1111-1111-1111-111111111111"
+            )
+            @PathVariable("logisticsId") UUID logisticsId) {
+        return ResponseEntity.ok(logisticsService.markAsReceived(logisticsId));
     }
 }

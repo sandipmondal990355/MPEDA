@@ -7,6 +7,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotItemResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
 import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -542,11 +543,105 @@ public class ProcurementServiceImpl implements ProcurementService {
         OffsetDateTime now = OffsetDateTime.now(clock);
 
         List<Procurement> records = procurementRepository.findTodayLotsByAgent(agentId, startOfDay, endOfDay);
+        return buildAgentLotsResponse(agentId, targetDate, records, now);
+    }
 
+    @Override
+    @Transactional(readOnly = true)
+    public AgentDailyLotsResponse getTodayLotsByExporterAndAgent(UUID exporterId, UUID agentId, LocalDate date) {
+        if (exporterId == null) {
+            throw new BadRequestException("exporterId is required");
+        }
+        if (agentId == null) {
+            throw new BadRequestException("agentId is required");
+        }
+        if (procurementLookupService == null || !procurementLookupService.isExporterLinkedToAgent(exporterId, agentId)) {
+            throw new BadRequestException("Exporter " + exporterId + " is not linked with Agent " + agentId);
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        List<Procurement> records;
+        if (date != null) {
+            ZoneId istZone = ZoneId.of("Asia/Kolkata");
+            OffsetDateTime startOfDay = date.atStartOfDay(istZone).toOffsetDateTime();
+            OffsetDateTime endOfDay = date.plusDays(1).atStartOfDay(istZone).toOffsetDateTime();
+            records = procurementRepository.findTodayLotsByAgent(agentId, startOfDay, endOfDay);
+        } else {
+            records = procurementRepository.findAllLotsByAgent(agentId);
+        }
+        return buildAgentLotsResponse(agentId, date, records, now);
+    }
+
+    private AgentDailyLotsResponse buildAgentLotsResponse(UUID agentId,
+                                                        LocalDate responseDate,
+                                                        List<Procurement> records,
+                                                        OffsetDateTime now) {
+        Set<UUID> seedUserIds = new LinkedHashSet<>();
+        seedUserIds.add(agentId);
+        EnrichedDailyLots enriched = buildEnrichedDailyLots(records, List.of(agentId), seedUserIds, now);
+
+        return AgentDailyLotsResponse.builder()
+                .agentId(agentId)
+                .agent(enriched.users().getOrDefault(agentId, Map.of()))
+                .date(responseDate)
+                .totalLots(enriched.lots().size())
+                .totalActualWeight(QuantityUtils.qty(enriched.totalActualWeight()))
+                .lots(enriched.lots())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExporterDailyLotsResponse getTodayLotsByExporter(UUID exporterId, LocalDate date) {
+        if (exporterId == null) {
+            throw new BadRequestException("exporterId is required");
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        List<UUID> agentIds = procurementLookupService != null
+                ? procurementLookupService.findAgentIdsByExporterId(exporterId)
+                : List.of();
+
+        Set<UUID> seedUserIds = new LinkedHashSet<>();
+        seedUserIds.add(exporterId);
+        seedUserIds.addAll(agentIds);
+
+        List<Procurement> records;
+        if (agentIds.isEmpty()) {
+            records = List.of();
+        } else if (date != null) {
+            ZoneId istZone = ZoneId.of("Asia/Kolkata");
+            OffsetDateTime startOfDay = date.atStartOfDay(istZone).toOffsetDateTime();
+            OffsetDateTime endOfDay = date.plusDays(1).atStartOfDay(istZone).toOffsetDateTime();
+            records = procurementRepository.findTodayLotsByAgents(agentIds, startOfDay, endOfDay);
+        } else {
+            records = procurementRepository.findAllLotsByAgents(agentIds);
+        }
+
+        EnrichedDailyLots enriched = buildEnrichedDailyLots(records, agentIds, seedUserIds, now);
+        List<Map<String, Object>> agents = agentIds.stream()
+                .map(id -> enriched.users().getOrDefault(id, Map.of("id", id)))
+                .toList();
+
+        return ExporterDailyLotsResponse.builder()
+                .exporterId(exporterId)
+                .exporter(enriched.users().getOrDefault(exporterId, Map.of()))
+                .date(date)
+                .totalAgents(agentIds.size())
+                .agentIds(agentIds)
+                .agents(agents)
+                .totalLots(enriched.lots().size())
+                .totalActualWeight(QuantityUtils.qty(enriched.totalActualWeight()))
+                .lots(enriched.lots())
+                .build();
+    }
+
+    private EnrichedDailyLots buildEnrichedDailyLots(List<Procurement> records,
+                                                     Collection<UUID> agentIds,
+                                                     Set<UUID> seedUserIds,
+                                                     OffsetDateTime now) {
         Set<UUID> vesselIds = new LinkedHashSet<>();
         Set<UUID> tripIds = new LinkedHashSet<>();
-        Set<UUID> userIds = new LinkedHashSet<>();
-        userIds.add(agentId);
+        Set<UUID> userIds = new LinkedHashSet<>(seedUserIds);
         Set<UUID> speciesIds = new LinkedHashSet<>();
         Set<UUID> catchIds = new LinkedHashSet<>();
         BigDecimal totalActual = BigDecimal.ZERO;
@@ -554,6 +649,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         for (Procurement p : records) {
             if (p.getVesselId() != null) vesselIds.add(p.getVesselId());
             if (p.getTripId() != null) tripIds.add(p.getTripId());
+            if (p.getBuyerId() != null) userIds.add(p.getBuyerId());
             if (p.getSellerId() != null) userIds.add(p.getSellerId());
             if (p.getSpeciesId() != null) speciesIds.add(p.getSpeciesId());
             if (p.getCatchId() != null) catchIds.add(p.getCatchId());
@@ -564,7 +660,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                 ? procurementLookupService.findVesselsByIds(vesselIds) : Map.of();
         Map<UUID, Map<String, Object>> trips = (procurementLookupService != null && !tripIds.isEmpty())
                 ? procurementLookupService.findTripsByIds(tripIds) : Map.of();
-        Map<UUID, Map<String, Object>> users = procurementLookupService != null
+        Map<UUID, Map<String, Object>> users = (procurementLookupService != null && !userIds.isEmpty())
                 ? procurementLookupService.findUsersByIds(userIds) : Map.of();
         Map<UUID, String> speciesNames = speciesIds.isEmpty()
                 ? Map.of() : speciesLookupService.findSpeciesNamesByIds(speciesIds);
@@ -574,7 +670,7 @@ public class ProcurementServiceImpl implements ProcurementService {
                 catchRecords.put(cr.getId(), toCatchMap(cr));
             }
         }
-        Map<String, String> transportationStatusByLotId = resolveLatestTransportationStatuses(agentId, records);
+        Map<String, String> transportationStatusByLotId = resolveLatestTransportationStatuses(agentIds, records);
 
         List<AgentDailyLotItemResponse> lots = records.stream().map(p -> {
             boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
@@ -583,16 +679,18 @@ public class ProcurementServiceImpl implements ProcurementService {
             return AgentDailyLotItemResponse.builder()
                     .procurementId(p.getId())
                     .lotId(p.getLotId())
+                    .agentId(p.getBuyerId())
+                    .agent(safeMapGet(users, p.getBuyerId()))
                     .vesselId(p.getVesselId())
-                    .vessel(vessels.getOrDefault(p.getVesselId(), Map.of()))
+                    .vessel(safeMapGet(vessels, p.getVesselId()))
                     .tripId(p.getTripId())
-                    .trip(trips.getOrDefault(p.getTripId(), Map.of()))
+                    .trip(safeMapGet(trips, p.getTripId()))
                     .speciesId(p.getSpeciesId())
-                    .speciesName(speciesNames.get(p.getSpeciesId()))
+                    .speciesName(p.getSpeciesId() != null ? speciesNames.get(p.getSpeciesId()) : null)
                     .catchId(p.getCatchId())
-                    .catchRecord(catchRecords.getOrDefault(p.getCatchId(), Map.of()))
+                    .catchRecord(safeMapGet(catchRecords, p.getCatchId()))
                     .sellerId(p.getSellerId())
-                    .seller(users.getOrDefault(p.getSellerId(), Map.of()))
+                    .seller(safeMapGet(users, p.getSellerId()))
                     .captainId(p.getCaptainId())
                     .approvedBy(p.getApprovedBy())
                     .estimatedWeightByCaptain(p.getEstimatedWeightByCaptain())
@@ -610,33 +708,24 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .build();
         }).toList();
 
-        return AgentDailyLotsResponse.builder()
-                .agentId(agentId)
-                .agent(users.getOrDefault(agentId, Map.of()))
-                .date(targetDate)
-                .totalLots(lots.size())
-                .totalActualWeight(QuantityUtils.qty(totalActual))
-                .lots(lots)
-                .build();
+        return new EnrichedDailyLots(users, lots, totalActual);
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public AgentDailyLotsResponse getTodayLotsByExporterAndAgent(UUID exporterId, UUID agentId, LocalDate date) {
-        if (exporterId == null) {
-            throw new BadRequestException("exporterId is required");
+    private record EnrichedDailyLots(
+            Map<UUID, Map<String, Object>> users,
+            List<AgentDailyLotItemResponse> lots,
+            BigDecimal totalActualWeight
+    ) {}
+
+    private static Map<String, Object> safeMapGet(Map<UUID, Map<String, Object>> map, UUID key) {
+        if (map == null || key == null) {
+            return Map.of();
         }
-        if (agentId == null) {
-            throw new BadRequestException("agentId is required");
-        }
-        if (procurementLookupService == null || !procurementLookupService.isExporterLinkedToAgent(exporterId, agentId)) {
-            throw new BadRequestException("Exporter " + exporterId + " is not linked with Agent " + agentId);
-        }
-        return getTodayLotsByAgent(agentId, date);
+        return map.getOrDefault(key, Map.of());
     }
 
-    private Map<String, String> resolveLatestTransportationStatuses(UUID agentId, List<Procurement> records) {
-        if (logisticsRepository == null || records == null || records.isEmpty()) {
+    private Map<String, String> resolveLatestTransportationStatuses(Collection<UUID> agentIds, List<Procurement> records) {
+        if (logisticsRepository == null || agentIds == null || agentIds.isEmpty() || records == null || records.isEmpty()) {
             return Map.of();
         }
         Set<String> lotIds = new LinkedHashSet<>();
@@ -649,7 +738,7 @@ public class ProcurementServiceImpl implements ProcurementService {
             return Map.of();
         }
         String lotIdsCsv = String.join(",", lotIds);
-        List<Logistics> logisticsList = logisticsRepository.findLatestByAgentIdAndLotIds(agentId, lotIdsCsv);
+        List<Logistics> logisticsList = logisticsRepository.findLatestByAgentIdsAndLotIds(agentIds, lotIdsCsv);
         if (logisticsList == null || logisticsList.isEmpty()) {
             return Map.of();
         }

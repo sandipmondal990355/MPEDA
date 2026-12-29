@@ -78,6 +78,16 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
               and p.lotId is not null
               and trim(p.lotId) <> ''
               and p.status <> 'CANCELLED'
+            order by p.createdAt desc
+            """)
+    List<Procurement> findAllLotsByAgent(@Param("agentId") UUID agentId);
+
+    @Query("""
+            select p from Procurement p
+            where p.buyerId = :agentId
+              and p.lotId is not null
+              and trim(p.lotId) <> ''
+              and p.status <> 'CANCELLED'
               and p.createdAt >= :startOfDay
               and p.createdAt < :endOfDay
             order by p.createdAt desc
@@ -85,6 +95,30 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
     List<Procurement> findTodayLotsByAgent(@Param("agentId") UUID agentId,
                                            @Param("startOfDay") OffsetDateTime startOfDay,
                                            @Param("endOfDay") OffsetDateTime endOfDay);
+
+    @Query("""
+            select p from Procurement p
+            where p.buyerId in :agentIds
+              and p.lotId is not null
+              and trim(p.lotId) <> ''
+              and p.status <> 'CANCELLED'
+            order by p.createdAt desc
+            """)
+    List<Procurement> findAllLotsByAgents(@Param("agentIds") Collection<UUID> agentIds);
+
+    @Query("""
+            select p from Procurement p
+            where p.buyerId in :agentIds
+              and p.lotId is not null
+              and trim(p.lotId) <> ''
+              and p.status <> 'CANCELLED'
+              and p.createdAt >= :startOfDay
+              and p.createdAt < :endOfDay
+            order by p.createdAt desc
+            """)
+    List<Procurement> findTodayLotsByAgents(@Param("agentIds") Collection<UUID> agentIds,
+                                            @Param("startOfDay") OffsetDateTime startOfDay,
+                                            @Param("endOfDay") OffsetDateTime endOfDay);
 
     @Query("""
             select p from Procurement p

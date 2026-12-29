@@ -5,6 +5,7 @@ import com.mpeda.app.dto.logistics.LogisticsResponse;
 import com.mpeda.app.entity.Logistics;
 import com.mpeda.app.enums.TransportationStatus;
 import com.mpeda.app.exception.BadRequestException;
+import com.mpeda.app.exception.ResourceNotFoundException;
 import com.mpeda.app.repository.LogisticsRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -67,6 +69,26 @@ public class LogisticsService {
         return toResponse(saved);
     }
 
+    @Transactional
+    public LogisticsResponse markAsReceived(UUID logisticsId) {
+        if (logisticsId == null) {
+            throw new BadRequestException("logisticsId is required");
+        }
+        Logistics entity = logisticsRepository.findById(logisticsId)
+                .orElseThrow(() -> new ResourceNotFoundException("Logistics record not found with id: " + logisticsId));
+
+        if (entity.getStatus() != TransportationStatus.ASSIGNED) {
+            throw new BadRequestException(
+                    "Only ASSIGNED logistics records can be marked as RECEIVED. Current status: " + entity.getStatus());
+        }
+
+        entity.setStatus(TransportationStatus.RECEIVED);
+        entity.setReceivedAt(OffsetDateTime.now(ZoneOffset.UTC));
+
+        Logistics saved = logisticsRepository.save(entity);
+        return toResponse(saved);
+    }
+
     private static LogisticsResponse toResponse(Logistics entity) {
         return LogisticsResponse.builder()
                 .id(entity.getId())
@@ -80,6 +102,7 @@ public class LogisticsService {
                 .plantAddress(entity.getPlantAddress())
                 .lots(entity.getLots() == null ? List.of() : new ArrayList<>(entity.getLots()))
                 .dateTime(entity.getAssignedAt())
+                .receivedAt(entity.getReceivedAt())
                 .agentId(entity.getAgentId())
                 .status(entity.getStatus())
                 .remarks(entity.getRemarks())

@@ -5,6 +5,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementRequest;
 import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
+import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
 import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -498,20 +499,20 @@ public class ProcurementController {
     }
 
     @Operation(
-            summary = "Fetch today's lots for an Agent under a linked Exporter [🔒 ANY_STAKEHOLDER]",
+            summary = "Fetch lot records for an Agent under a linked Exporter [🔒 ANY_STAKEHOLDER]",
             description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
                     Verifies in `Identity-Service.exporter_agents` that `exporterId` is actively linked to `agentId`.
-                    If linked, returns the same today's (or optional `date` `YYYY-MM-DD`, IST) non-cancelled lots as `/agent/{agentId}/lots/today`,
+                    If linked, returns all non-cancelled lots (or filtered to optional `date` `YYYY-MM-DD`, IST),
                     including both procurement `status` (e.g. `VESSEL_OPERATOR_CONFIRMED`) and latest `transportationStatus` from `logistics` (e.g. `ASSIGNED`, `RECEIVED`, `CANCELED`, or `NOT_ASSIGNED`).
                     """
     )
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Today's exporter-agent catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "200", description = "Exporter-agent catch lots retrieved successfully"),
             @ApiResponse(responseCode = "400", description = "Exporter is not linked with Agent or invalid UUID/date format"),
             @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
             @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
     })
-    @GetMapping("/exporter/{exporterId}/agent/{agentId}/lots/today")
+    @GetMapping("/exporter/{exporterId}/agent/{agentId}/lots/records")
     public ResponseEntity<AgentDailyLotsResponse> getTodayLotsByExporterAndAgent(
             @Parameter(
                     description = "UUID of the exporter",
@@ -526,12 +527,43 @@ public class ProcurementController {
             )
             @PathVariable("agentId") UUID agentId,
             @Parameter(
-                    description = "Optional date filter (YYYY-MM-DD, defaults to today in IST)",
+                    description = "Optional date filter (YYYY-MM-DD, IST). If omitted, fetches all records.",
                     example = "2026-12-23"
             )
             @RequestParam(value = "date", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(procurementService.getTodayLotsByExporterAndAgent(exporterId, agentId, date));
+    }
+
+    @Operation(
+            summary = "Fetch lot records for ALL Agents under an Exporter [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Fetches all active Agents mapped under `exporterId` in `Identity-Service.exporter_agents`,
+                    then queries `procurement` for all non-cancelled lots across those Agents (or filtered to optional `date` `YYYY-MM-DD`, IST),
+                    and resolves the latest `transportationStatus` from `logistics` (`ASSIGNED`, `RECEIVED`, `CANCELED`, or `NOT_ASSIGNED`) for each `lotId`.
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Exporter catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID/date format"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/exporter/{exporterId}/lots/records")
+    public ResponseEntity<ExporterDailyLotsResponse> getTodayLotsByExporter(
+            @Parameter(
+                    description = "UUID of the exporter",
+                    required = true,
+                    example = "e2f82ea2-5a56-40df-9214-b6ddbfa32808"
+            )
+            @PathVariable("exporterId") UUID exporterId,
+            @Parameter(
+                    description = "Optional date filter (YYYY-MM-DD, IST). If omitted, fetches all records.",
+                    example = "2026-12-24"
+            )
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(procurementService.getTodayLotsByExporter(exporterId, date));
     }
 
     @Operation(

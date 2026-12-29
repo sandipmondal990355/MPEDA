@@ -52,6 +52,9 @@ public class LogisticsResponse {
     @Schema(description = "Assigned date and time")
     private OffsetDateTime dateTime;
 
+    @Schema(description = "Received date and time")
+    private OffsetDateTime receivedAt;
+
     @Schema(description = "Agent UUID")
     private UUID agentId;
 

@@ -26,6 +26,12 @@ public class AgentDailyLotItemResponse {
     @Schema(description = "Generated lot identifier", example = "LOT-20261209-A1B2C3D4")
     private String lotId;
 
+    @Schema(description = "Agent (buyer) UUID")
+    private UUID agentId;
+
+    @Schema(description = "Enriched agent (buyer) details from identity service")
+    private Map<String, Object> agent;
+
     @Schema(description = "Fishing vessel UUID")
     private UUID vesselId;
 

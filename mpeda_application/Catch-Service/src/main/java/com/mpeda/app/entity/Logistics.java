@@ -71,6 +71,9 @@ public class Logistics {
     @Column(name = "assigned_at", nullable = false)
     private OffsetDateTime assignedAt;
 
+    @Column(name = "received_at")
+    private OffsetDateTime receivedAt;
+
     @Column(name = "agent_id", nullable = false)
     private UUID agentId;
 
