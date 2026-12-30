@@ -1,5 +1,6 @@
 package com.mpeda.app.sevice.impl;
 
+import com.mpeda.app.dto.logistics.LogisticsLotItem;
 import com.mpeda.app.dto.procurement.AgentDailyLotItemResponse;
 import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.CancelProcurementRequest;
@@ -8,6 +9,7 @@ import com.mpeda.app.dto.procurement.CatchLotItemResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
+import com.mpeda.app.dto.procurement.ExporterSegregatedLotsResponse;
 import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -592,6 +594,77 @@ public class ProcurementServiceImpl implements ProcurementService {
     @Override
     @Transactional(readOnly = true)
     public ExporterDailyLotsResponse getTodayLotsByExporter(UUID exporterId, LocalDate date) {
+        ExporterLotsContext ctx = loadExporterLotsContext(exporterId, date);
+        return ExporterDailyLotsResponse.builder()
+                .exporterId(exporterId)
+                .exporter(ctx.enriched().users().getOrDefault(exporterId, Map.of()))
+                .date(date)
+                .totalAgents(ctx.agentIds().size())
+                .agentIds(ctx.agentIds())
+                .agents(ctx.agents())
+                .totalLots(ctx.enriched().lots().size())
+                .totalActualWeight(QuantityUtils.qty(ctx.enriched().totalActualWeight()))
+                .lots(ctx.enriched().lots())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ExporterSegregatedLotsResponse getSegregatedLotsByExporter(UUID exporterId, LocalDate date) {
+        ExporterLotsContext ctx = loadExporterLotsContext(exporterId, date);
+        List<AgentDailyLotItemResponse> procurementLots = new ArrayList<>();
+        List<AgentDailyLotItemResponse> logisticLots = new ArrayList<>();
+
+        for (AgentDailyLotItemResponse item : ctx.enriched().lots()) {
+            Logistics logistics = item.getLotId() != null
+                    ? ctx.enriched().logisticsByLotId().get(item.getLotId())
+                    : null;
+            if (logistics == null) {
+                procurementLots.add(item.toBuilder().transportationStatus(null).build());
+            } else {
+                logisticLots.add(item.toBuilder()
+                        .procurementId(null)
+                        .status(null)
+                        .logisticId(logistics.getId())
+                        .exporterId(logistics.getExporterId())
+                        .exporterName(logistics.getExporterName())
+                        .mobileNumber(logistics.getMobileNumber())
+                        .vehicleId(logistics.getVehicleId())
+                        .registrationNumber(logistics.getRegistrationNumber())
+                        .vehicleDetails(logistics.getVehicleDetails())
+                        .plantId(logistics.getPlantId())
+                        .plantAddress(logistics.getPlantAddress())
+                        .logisticsLots(logistics.getLots() == null ? List.of() : logistics.getLots().stream()
+                                .filter(Objects::nonNull)
+                                .map(LogisticsLotItem::getLotId)
+                                .filter(Objects::nonNull)
+                                .toList())
+                        .assignedAt(logistics.getAssignedAt())
+                        .receivedAt(logistics.getReceivedAt())
+                        .remarks(logistics.getRemarks())
+                        .logisticsCreatedAt(logistics.getCreatedAt())
+                        .logisticsUpdatedAt(logistics.getUpdatedAt())
+                        .build());
+            }
+        }
+
+        return ExporterSegregatedLotsResponse.builder()
+                .exporterId(exporterId)
+                .exporter(ctx.enriched().users().getOrDefault(exporterId, Map.of()))
+                .date(date)
+                .totalAgents(ctx.agentIds().size())
+                .agentIds(ctx.agentIds())
+                .agents(ctx.agents())
+                .totalLots(ctx.enriched().lots().size())
+                .totalProcurementLots(procurementLots.size())
+                .totalLogisticLots(logisticLots.size())
+                .totalActualWeight(QuantityUtils.qty(ctx.enriched().totalActualWeight()))
+                .procurement(procurementLots)
+                .logistic(logisticLots)
+                .build();
+    }
+
+    private ExporterLotsContext loadExporterLotsContext(UUID exporterId, LocalDate date) {
         if (exporterId == null) {
             throw new BadRequestException("exporterId is required");
         }
@@ -621,19 +694,14 @@ public class ProcurementServiceImpl implements ProcurementService {
         List<Map<String, Object>> agents = agentIds.stream()
                 .map(id -> enriched.users().getOrDefault(id, Map.of("id", id)))
                 .toList();
-
-        return ExporterDailyLotsResponse.builder()
-                .exporterId(exporterId)
-                .exporter(enriched.users().getOrDefault(exporterId, Map.of()))
-                .date(date)
-                .totalAgents(agentIds.size())
-                .agentIds(agentIds)
-                .agents(agents)
-                .totalLots(enriched.lots().size())
-                .totalActualWeight(QuantityUtils.qty(enriched.totalActualWeight()))
-                .lots(enriched.lots())
-                .build();
+        return new ExporterLotsContext(agentIds, agents, enriched);
     }
+
+    private record ExporterLotsContext(
+            List<UUID> agentIds,
+            List<Map<String, Object>> agents,
+            EnrichedDailyLots enriched
+    ) {}
 
     private EnrichedDailyLots buildEnrichedDailyLots(List<Procurement> records,
                                                      Collection<UUID> agentIds,
@@ -670,7 +738,13 @@ public class ProcurementServiceImpl implements ProcurementService {
                 catchRecords.put(cr.getId(), toCatchMap(cr));
             }
         }
-        Map<String, String> transportationStatusByLotId = resolveLatestTransportationStatuses(agentIds, records);
+        Map<String, Logistics> logisticsByLotId = resolveLatestLogisticsByLotId(agentIds, records);
+        Map<String, String> transportationStatusByLotId = new HashMap<>();
+        logisticsByLotId.forEach((lotId, l) -> {
+            if (l.getStatus() != null) {
+                transportationStatusByLotId.put(lotId, l.getStatus().name());
+            }
+        });
 
         List<AgentDailyLotItemResponse> lots = records.stream().map(p -> {
             boolean isLocked = ProcurementStatus.isReservedStatus(p.getStatus())
@@ -708,13 +782,14 @@ public class ProcurementServiceImpl implements ProcurementService {
                     .build();
         }).toList();
 
-        return new EnrichedDailyLots(users, lots, totalActual);
+        return new EnrichedDailyLots(users, lots, totalActual, logisticsByLotId);
     }
 
     private record EnrichedDailyLots(
             Map<UUID, Map<String, Object>> users,
             List<AgentDailyLotItemResponse> lots,
-            BigDecimal totalActualWeight
+            BigDecimal totalActualWeight,
+            Map<String, Logistics> logisticsByLotId
     ) {}
 
     private static Map<String, Object> safeMapGet(Map<UUID, Map<String, Object>> map, UUID key) {
@@ -724,7 +799,7 @@ public class ProcurementServiceImpl implements ProcurementService {
         return map.getOrDefault(key, Map.of());
     }
 
-    private Map<String, String> resolveLatestTransportationStatuses(Collection<UUID> agentIds, List<Procurement> records) {
+    private Map<String, Logistics> resolveLatestLogisticsByLotId(Collection<UUID> agentIds, List<Procurement> records) {
         if (logisticsRepository == null || agentIds == null || agentIds.isEmpty() || records == null || records.isEmpty()) {
             return Map.of();
         }
@@ -742,20 +817,20 @@ public class ProcurementServiceImpl implements ProcurementService {
         if (logisticsList == null || logisticsList.isEmpty()) {
             return Map.of();
         }
-        Map<String, String> statusByLot = new HashMap<>();
-        // Ordered newest-first; putIfAbsent retains the latest status for each lotId.
+        Map<String, Logistics> logisticsByLot = new HashMap<>();
+        // Ordered newest-first; putIfAbsent retains the latest logistics record for each lotId.
         for (Logistics logistics : logisticsList) {
             if (logistics.getLots() == null || logistics.getStatus() == null) {
                 continue;
             }
-            String logisticsStatus = logistics.getStatus().name();
-            for (String lotId : logistics.getLots()) {
+            for (LogisticsLotItem item : logistics.getLots()) {
+                String lotId = item != null ? item.getLotId() : null;
                 if (lotId != null && lotIds.contains(lotId)) {
-                    statusByLot.putIfAbsent(lotId, logisticsStatus);
+                    logisticsByLot.putIfAbsent(lotId, logistics);
                 }
             }
         }
-        return statusByLot;
+        return logisticsByLot;
     }
 
     @Override

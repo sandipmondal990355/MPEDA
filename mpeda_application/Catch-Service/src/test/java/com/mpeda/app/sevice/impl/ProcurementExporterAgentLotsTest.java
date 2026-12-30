@@ -1,10 +1,13 @@
 package com.mpeda.app.sevice.impl;
 
 import com.mpeda.app.controller.ProcurementController;
+import com.mpeda.app.dto.logistics.LogisticsLotItem;
 import com.mpeda.app.dto.procurement.AgentDailyLotsResponse;
 import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
+import com.mpeda.app.dto.procurement.ExporterSegregatedLotsResponse;
 import com.mpeda.app.entity.Logistics;
 import com.mpeda.app.entity.Procurement;
+import com.mpeda.app.enums.LogisticsLotStatus;
 import com.mpeda.app.enums.TransportationStatus;
 import com.mpeda.app.exception.BadRequestException;
 import com.mpeda.app.mapper.ProcurementMapper;
@@ -126,11 +129,11 @@ class ProcurementExporterAgentLotsTest {
         lot2.setCreatedAt(OffsetDateTime.parse("2026-12-23T09:00:00Z"));
 
         Logistics newestAssigned = new Logistics();
-        newestAssigned.setLots(List.of("LOT-20261223-AAA11111"));
+        newestAssigned.setLots(List.of(new LogisticsLotItem("LOT-20261223-AAA11111", LogisticsLotStatus.IN_TRANSIT)));
         newestAssigned.setStatus(TransportationStatus.ASSIGNED);
 
         Logistics olderCanceled = new Logistics();
-        olderCanceled.setLots(List.of("LOT-20261223-AAA11111"));
+        olderCanceled.setLots(List.of(new LogisticsLotItem("LOT-20261223-AAA11111", LogisticsLotStatus.IN_TRANSIT)));
         olderCanceled.setStatus(TransportationStatus.CANCELED);
 
         when(procurementLookupService.isExporterLinkedToAgent(exporterId, agentId)).thenReturn(true);
@@ -210,7 +213,7 @@ class ProcurementExporterAgentLotsTest {
         lotB.setCreatedAt(OffsetDateTime.parse("2026-12-24T09:00:00Z"));
 
         Logistics logistics = new Logistics();
-        logistics.setLots(List.of("LOT-20261224-AAA11111"));
+        logistics.setLots(List.of(new LogisticsLotItem("LOT-20261224-AAA11111", LogisticsLotStatus.IN_TRANSIT)));
         logistics.setStatus(TransportationStatus.RECEIVED);
 
         when(procurementLookupService.findAgentIdsByExporterId(exporterId)).thenReturn(List.of(agent1, agent2));
@@ -305,5 +308,102 @@ class ProcurementExporterAgentLotsTest {
         assertNull(response.getDate());
         assertEquals(1, response.getTotalLots());
         assertEquals("LOT-20261219-BBB22222", response.getLots().get(0).getLotId());
+    }
+
+    @Test
+    void getSegregatedLotsByExporter_splitsProcurementAndLogisticLists() {
+        UUID exporterId = UUID.randomUUID();
+        UUID agent1 = UUID.randomUUID();
+        UUID speciesId = UUID.randomUUID();
+
+        Procurement lotInLogistics = new Procurement();
+        lotInLogistics.setId(UUID.randomUUID());
+        lotInLogistics.setLotId("LOT-20261215-AAA11111");
+        lotInLogistics.setBuyerId(agent1);
+        lotInLogistics.setSpeciesId(speciesId);
+        lotInLogistics.setActualWeight(new BigDecimal("400.000"));
+        lotInLogistics.setStatus("VESSEL_OPERATOR_CONFIRMED");
+        lotInLogistics.setCreatedAt(OffsetDateTime.parse("2026-12-15T08:00:00Z"));
+
+        Procurement lotCanceledInLogistics = new Procurement();
+        lotCanceledInLogistics.setId(UUID.randomUUID());
+        lotCanceledInLogistics.setLotId("LOT-20261215-CCC33333");
+        lotCanceledInLogistics.setBuyerId(agent1);
+        lotCanceledInLogistics.setSpeciesId(speciesId);
+        lotCanceledInLogistics.setActualWeight(new BigDecimal("150.000"));
+        lotCanceledInLogistics.setStatus("VESSEL_OPERATOR_CONFIRMED");
+        lotCanceledInLogistics.setCreatedAt(OffsetDateTime.parse("2026-12-15T08:30:00Z"));
+
+        Procurement lotOnlyProcurement = new Procurement();
+        lotOnlyProcurement.setId(UUID.randomUUID());
+        lotOnlyProcurement.setLotId("LOT-20261215-BBB22222");
+        lotOnlyProcurement.setBuyerId(agent1);
+        lotOnlyProcurement.setSpeciesId(speciesId);
+        lotOnlyProcurement.setActualWeight(new BigDecimal("250.000"));
+        lotOnlyProcurement.setStatus("AGENT_CONFIRMED");
+        lotOnlyProcurement.setCreatedAt(OffsetDateTime.parse("2026-12-15T09:00:00Z"));
+
+        UUID logisticsId = UUID.randomUUID();
+        Logistics assigned = new Logistics();
+        assigned.setId(logisticsId);
+        assigned.setExporterId(exporterId);
+        assigned.setExporterName("Mkaur Kaur");
+        assigned.setRegistrationNumber("KL-07-CD-4521");
+        assigned.setPlantAddress("Kochi");
+        assigned.setLots(List.of(new LogisticsLotItem("LOT-20261215-AAA11111", LogisticsLotStatus.IN_TRANSIT)));
+        assigned.setStatus(TransportationStatus.ASSIGNED);
+
+        Logistics canceled = new Logistics();
+        canceled.setId(UUID.randomUUID());
+        canceled.setLots(List.of(new LogisticsLotItem("LOT-20261215-CCC33333", LogisticsLotStatus.IN_TRANSIT)));
+        canceled.setStatus(TransportationStatus.CANCELED);
+
+        when(procurementLookupService.findAgentIdsByExporterId(exporterId)).thenReturn(List.of(agent1));
+        when(procurementRepository.findAllLotsByAgents(List.of(agent1)))
+                .thenReturn(List.of(lotInLogistics, lotCanceledInLogistics, lotOnlyProcurement));
+        when(procurementLookupService.findUsersByIds(any())).thenReturn(Map.of());
+        when(speciesLookupService.findSpeciesNamesByIds(any())).thenReturn(Map.of(speciesId, "Grouper"));
+        when(logisticsRepository.findLatestByAgentIdsAndLotIds(eq(List.of(agent1)), anyString()))
+                .thenReturn(List.of(assigned, canceled));
+
+        ExporterSegregatedLotsResponse response = service.getSegregatedLotsByExporter(exporterId, null);
+
+        assertNull(response.getDate());
+        assertEquals(3, response.getTotalLots());
+        assertEquals(1, response.getTotalProcurementLots());
+        assertEquals(2, response.getTotalLogisticLots());
+        assertEquals(new BigDecimal("800.000"), response.getTotalActualWeight());
+
+        assertEquals("LOT-20261215-BBB22222", response.getProcurement().get(0).getLotId());
+        assertEquals("AGENT_CONFIRMED", response.getProcurement().get(0).getStatus());
+        assertNull(response.getProcurement().get(0).getTransportationStatus());
+        assertNull(response.getProcurement().get(0).getLogisticId());
+
+        assertEquals("LOT-20261215-AAA11111", response.getLogistic().get(0).getLotId());
+        assertEquals("ASSIGNED", response.getLogistic().get(0).getTransportationStatus());
+        assertEquals(logisticsId, response.getLogistic().get(0).getLogisticId());
+        assertNull(response.getLogistic().get(0).getProcurementId());
+        assertEquals("KL-07-CD-4521", response.getLogistic().get(0).getRegistrationNumber());
+        assertEquals("Kochi", response.getLogistic().get(0).getPlantAddress());
+        assertNull(response.getLogistic().get(0).getStatus());
+
+        assertEquals("LOT-20261215-CCC33333", response.getLogistic().get(1).getLotId());
+        assertEquals("CANCELED", response.getLogistic().get(1).getTransportationStatus());
+        assertNull(response.getLogistic().get(1).getStatus());
+    }
+
+    @Test
+    void controllerDelegatesGetSegregatedLotsByExporter() {
+        ProcurementService mockService = org.mockito.Mockito.mock(ProcurementService.class);
+        ProcurementController controller = new ProcurementController(mockService);
+        UUID exporterId = UUID.randomUUID();
+        ExporterSegregatedLotsResponse expected = ExporterSegregatedLotsResponse.builder()
+                .exporterId(exporterId).totalLots(0).totalProcurementLots(0).totalLogisticLots(0).build();
+
+        when(mockService.getSegregatedLotsByExporter(exporterId, null)).thenReturn(expected);
+
+        ResponseEntity<ExporterSegregatedLotsResponse> res = controller.getSegregatedLotsByExporter(exporterId, null);
+        assertEquals(200, res.getStatusCode().value());
+        assertEquals(expected, res.getBody());
     }
 }

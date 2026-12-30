@@ -6,6 +6,7 @@ import com.mpeda.app.dto.procurement.CancelProcurementResponse;
 import com.mpeda.app.dto.procurement.CatchLotsSummaryResponse;
 import com.mpeda.app.dto.procurement.CreateProcurementRequest;
 import com.mpeda.app.dto.procurement.ExporterDailyLotsResponse;
+import com.mpeda.app.dto.procurement.ExporterSegregatedLotsResponse;
 import com.mpeda.app.dto.procurement.LotDetailsResponse;
 import com.mpeda.app.dto.procurement.ProcurementCancellationResponse;
 import com.mpeda.app.dto.procurement.ProcurementResponse;
@@ -564,6 +565,38 @@ public class ProcurementController {
             @RequestParam(value = "date", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(procurementService.getTodayLotsByExporter(exporterId, date));
+    }
+
+    @Operation(
+            summary = "Fetch segregated procurement & logistic lot records for ALL Agents under an Exporter [🔒 ANY_STAKEHOLDER]",
+            description = SecurityRoles.SWAGGER_ANY_STAKEHOLDER + """
+                    Fetches all active Agents mapped under `exporterId` in `Identity-Service.exporter_agents`,
+                    queries `procurement` for all non-cancelled lots across those Agents (or filtered to optional `date` `YYYY-MM-DD`, IST),
+                    and segregates them into two lists: `procurement` (lots not yet in `logistics`, with procurement `status`)
+                    and `logistic` (lots present in `logistics`, with `transportationStatus`).
+                    """
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Segregated exporter catch lots retrieved successfully"),
+            @ApiResponse(responseCode = "400", description = "Invalid UUID/date format"),
+            @ApiResponse(responseCode = "401", description = "Unauthorized - Missing or invalid JWT Bearer token"),
+            @ApiResponse(responseCode = "403", description = "Forbidden - Insufficient role privileges")
+    })
+    @GetMapping("/exporter/{exporterId}/lots/segregated")
+    public ResponseEntity<ExporterSegregatedLotsResponse> getSegregatedLotsByExporter(
+            @Parameter(
+                    description = "UUID of the exporter",
+                    required = true,
+                    example = "e2f82ea2-5a56-40df-9214-b6ddbfa32808"
+            )
+            @PathVariable("exporterId") UUID exporterId,
+            @Parameter(
+                    description = "Optional date filter (YYYY-MM-DD, IST). If omitted, fetches all records.",
+                    example = "2026-12-15"
+            )
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ResponseEntity.ok(procurementService.getSegregatedLotsByExporter(exporterId, date));
     }
 
     @Operation(

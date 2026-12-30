@@ -1,5 +1,6 @@
 package com.mpeda.app.entity;
 
+import com.mpeda.app.dto.logistics.LogisticsLotItem;
 import com.mpeda.app.enums.TransportationStatus;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -64,9 +65,9 @@ public class Logistics {
     @Column(name = "plant_address", nullable = false, columnDefinition = "text")
     private String plantAddress;
 
-    @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "lots", columnDefinition = "text[]", nullable = false)
-    private List<String> lots = new ArrayList<>();
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "lots", columnDefinition = "jsonb", nullable = false)
+    private List<LogisticsLotItem> lots = new ArrayList<>();
 
     @Column(name = "assigned_at", nullable = false)
     private OffsetDateTime assignedAt;

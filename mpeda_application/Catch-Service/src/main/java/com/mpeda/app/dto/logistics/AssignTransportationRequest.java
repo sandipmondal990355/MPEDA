@@ -3,6 +3,7 @@ package com.mpeda.app.dto.logistics;
 import com.mpeda.app.enums.TransportationStatus;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -60,11 +61,11 @@ public class AssignTransportationRequest {
     private String plantAddress;
 
     @ArraySchema(
-            arraySchema = @Schema(description = "* [REQUIRED] Multi-selected lot IDs", example = "[\"LOT-20261209-301DA56D\", \"LOT-20261209-0C4009BD\"]", requiredMode = Schema.RequiredMode.REQUIRED),
-            schema = @Schema(description = "Lot ID", example = "LOT-20261209-301DA56D")
+            arraySchema = @Schema(description = "* [REQUIRED] Multi-selected lots with per-lot status (defaults to IN_TRANSIT)", requiredMode = Schema.RequiredMode.REQUIRED),
+            schema = @Schema(implementation = LogisticsLotItem.class)
     )
-    @NotEmpty(message = "At least one lot ID is required")
-    private List<@NotBlank(message = "Lot ID cannot be blank") String> lots;
+    @NotEmpty(message = "At least one lot is required")
+    private List<@NotNull(message = "Lot entry cannot be null") @Valid LogisticsLotItem> lots;
 
     @Schema(description = "[OPTIONAL] Date and time of transportation assignment (defaults to current UTC timestamp if omitted)", example = "2026-12-23T10:30:00Z")
     private OffsetDateTime dateTime;

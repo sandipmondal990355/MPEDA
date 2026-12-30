@@ -1,5 +1,6 @@
 package com.mpeda.app.dto.logistics;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mpeda.app.enums.TransportationStatus;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Schema(description = "Transportation assignment response.")
@@ -20,7 +22,7 @@ import java.util.UUID;
 public class LogisticsResponse {
 
     @Schema(description = "Unique logistics assignment UUID")
-    private UUID id;
+    private UUID logisticId;
 
     @Schema(description = "Exporter UUID")
     private UUID exporterId;
@@ -46,8 +48,11 @@ public class LogisticsResponse {
     @Schema(description = "Processing plant address")
     private String plantAddress;
 
-    @ArraySchema(arraySchema = @Schema(description = "Assigned lot IDs"))
-    private List<String> lots;
+    @ArraySchema(
+            arraySchema = @Schema(description = "Assigned lots with per-lot status"),
+            schema = @Schema(implementation = LogisticsLotItem.class)
+    )
+    private List<LogisticsLotItem> lots;
 
     @Schema(description = "Assigned date and time")
     private OffsetDateTime dateTime;
@@ -57,6 +62,14 @@ public class LogisticsResponse {
 
     @Schema(description = "Agent UUID")
     private UUID agentId;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "Enriched agent details from identity service")
+    private Map<String, Object> agent;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @ArraySchema(arraySchema = @Schema(description = "Species details per lot ID"))
+    private List<LotSpeciesDto> lotDetails;
 
     @Schema(description = "Transportation status", implementation = TransportationStatus.class)
     private TransportationStatus status;
@@ -69,4 +82,17 @@ public class LogisticsResponse {
 
     @Schema(description = "Last update timestamp")
     private OffsetDateTime updatedAt;
+
+    @Schema(description = "Lot ID with resolved species details")
+    public record LotSpeciesDto(
+            @Schema(description = "Lot ID", example = "LOT-20261209-301DA56D")
+            String lotId,
+
+            @Schema(description = "Species UUID")
+            UUID speciesId,
+
+            @Schema(description = "Species name", example = "Bombay duck")
+            String speciesName
+    ) {
+    }
 }

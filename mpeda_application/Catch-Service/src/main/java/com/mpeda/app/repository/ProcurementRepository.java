@@ -133,6 +133,8 @@ public interface ProcurementRepository extends JpaRepository<Procurement, UUID> 
     List<Procurement> findActiveByTripIdAndCatchIds(@Param("tripId") UUID tripId,
                                                     @Param("catchIds") Collection<UUID> catchIds);
 
+    List<Procurement> findByLotIdIn(Collection<String> lotIds);
+
     @Query("""
             select p from Procurement p
             where p.lotId is not null
